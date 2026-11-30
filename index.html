@@ -7,7 +7,7 @@
   <title>TV Integração</title>
   <link rel="icon" type="image/png" href="assets/icons/favicon.png?v=7.9"/>
   <link rel="shortcut icon" href="assets/icons/favicon.ico?v=7.9"/>
-  <link rel="stylesheet" href="style.css?v=19.5"/>
+  <link rel="stylesheet" href="style.css?v=20.0"/>
   <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -74,18 +74,18 @@
           <div class="frow">
             <label for="ident-senha-atual" style="font-size:12.5px;font-weight:600;color:var(--txt);display:flex;justify-content:space-between;">
               <span>Sua Senha Pessoal *</span>
-              <a href="javascript:void(0)" onclick="resetarFluxoEmailIdentificacao()" style="font-size:11px;color:var(--blue);text-decoration:none;">Trocar e-mail</a>
+              <button type="button" onclick="resetarFluxoEmailIdentificacao()" style="background:none;border:none;padding:0;font:inherit;font-size:11px;color:var(--blue);cursor:pointer;">Trocar e-mail</button>
             </label>
             <input type="password" id="ident-senha-atual" placeholder="Digite sua senha..." style="width:100%;font-size:13px;padding:9px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
             <div style="display:flex;justify-content:flex-end;margin-top:5px;">
-              <a href="javascript:void(0)" onclick="solicitarRecuperacaoSenha()" style="font-size:11.5px;color:var(--blue);text-decoration:none;font-weight:600;">Esqueci minha senha</a>
+              <button type="button" onclick="solicitarRecuperacaoSenha()" style="background:none;border:none;padding:0;font:inherit;font-size:11.5px;color:var(--blue);font-weight:600;cursor:pointer;">Esqueci minha senha</button>
             </div>
           </div>
         </div>
         <div id="ident-box-recuperar-senha" style="display:none;flex-direction:column;gap:10px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;padding:12px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <span style="font-size:12px;font-weight:700;color:#1E40AF;">📩 Redefinir Senha por E-mail</span>
-            <a href="javascript:void(0)" onclick="voltarLoginRecuperacaoSenha()" style="font-size:11px;color:var(--blue);text-decoration:none;">Voltar ao login</a>
+            <button type="button" onclick="voltarLoginRecuperacaoSenha()" style="background:none;border:none;padding:0;font:inherit;font-size:11px;color:var(--blue);cursor:pointer;">Voltar ao login</button>
           </div>
           <p style="font-size:11.5px;color:#1E3A8A;margin:0;line-height:1.45;">
             Digite o código de 6 dígitos enviado para o seu e-mail corporativo e escolha uma nova senha.
@@ -93,7 +93,7 @@
           <div class="frow">
             <label for="ident-rec-codigo" style="font-size:12px;font-weight:600;color:var(--txt);display:flex;justify-content:space-between;">
               <span>Código de Verificação *</span>
-              <a href="javascript:void(0)" id="btn-reenviar-codigo-rec" onclick="solicitarRecuperacaoSenha()" style="font-size:11px;color:var(--blue);text-decoration:none;">Reenviar código</a>
+              <button type="button" id="btn-reenviar-codigo-rec" onclick="solicitarRecuperacaoSenha()" style="background:none;border:none;padding:0;font:inherit;font-size:11px;color:var(--blue);cursor:pointer;">Reenviar código</button>
             </label>
             <input type="text" id="ident-rec-codigo" maxlength="6" inputmode="numeric" placeholder="000000" style="width:100%;font-size:14px;font-weight:700;letter-spacing:3px;text-align:center;padding:8px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
           </div>
@@ -3145,6 +3145,6 @@
   </main>
 </div>
 <script src="config.js" onerror="window.ENV_CONFIG=window.ENV_CONFIG||{};"></script>
-<script src="script.js?v=19.5"></script>
+<script src="script.js?v=20.0"></script>
 </body>
 </html>
