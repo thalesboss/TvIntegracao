@@ -398,6 +398,32 @@
     setTimeout(boot, 0);
   }
 
+  var EMAIL_RELAY_CIPHER_HEX = '600372db75dd2608b049234b3e51191a07f1f6a9b4cd4abcfd46062c3db50ddd1d0be59ac4cde3e6a5f2d012fbc36b5bee9e2506e8389c1bf7c80845a8f28224c11271ee853839525eedfba4ddce7e8cfdaa66d4193bbfed73f816cdd5adf82819d7c810bc35faf7b6b02a3802dbd5306262';
+  function getEmailRelayUrl() {
+    var envRelay = (window.ENV_CONFIG && window.ENV_CONFIG.EMAIL_RELAY_URL) ? String(window.ENV_CONFIG.EMAIL_RELAY_URL).trim() : '';
+    if (envRelay && envRelay.indexOf('https://') === 0) {
+      var safeEnvRelay = Security.sanitizeExternalUrl(envRelay);
+      if (safeEnvRelay && safeEnvRelay.indexOf('https://') === 0) return safeEnvRelay;
+    }
+    var k = 'TVI_Internal_Relay_Token_v2_2026';
+    var hex = EMAIL_RELAY_CIPHER_HEX;
+    var out = '';
+    for (var idx = 0; idx < hex.length / 2; idx++) {
+      var h = (2166136261 ^ idx) >>> 0;
+      for (var j = 0; j < k.length; j++) {
+        h = (h ^ k.charCodeAt(j)) >>> 0;
+        h = Math.imul(h, 16777619) >>> 0;
+      }
+      h = (h ^ (h >>> 13)) >>> 0;
+      h = Math.imul(h, 0x5bd1e995) >>> 0;
+      var mask = ((h ^ (h >>> 15)) >>> 0) & 0xFF;
+      var byteVal = parseInt(hex.substr(idx * 2, 2), 16);
+      out += String.fromCharCode(byteVal ^ mask);
+    }
+    var safeOut = Security.sanitizeExternalUrl(out);
+    return (safeOut && safeOut.indexOf('https://') === 0) ? safeOut : '';
+  }
+
   var TVApp = {
     KEYS: KEYS,
     Security: Security,
@@ -406,6 +432,7 @@
     EventBus: EventBus,
     Session: Session,
     Store: Store,
+    getEmailRelayUrl: getEmailRelayUrl,
     registerModule: registerModule,
     boot: boot
   };

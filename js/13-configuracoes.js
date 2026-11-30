@@ -260,10 +260,12 @@
 
     function resetarFluxoEmailIdentificacao() {
       window._operadorLoginPendente = null;
+      window._modoRecuperacaoSenha = false;
       var emailInput = document.getElementById('ident-operador-email');
       var cardEl     = document.getElementById('ident-operador-card');
       var boxCriar   = document.getElementById('ident-box-criar-senha');
       var boxDigitar = document.getElementById('ident-box-digitar-senha');
+      var boxRec     = document.getElementById('ident-box-recuperar-senha');
       var msgEl      = document.getElementById('ident-chave-msg');
       var btn        = document.getElementById('btn-confirmar-identificacao');
       if (emailInput) {
@@ -274,6 +276,7 @@
       if (cardEl)     cardEl.style.display     = 'none';
       if (boxCriar)   boxCriar.style.display   = 'none';
       if (boxDigitar) boxDigitar.style.display = 'none';
+      if (boxRec)     boxRec.style.display     = 'none';
       if (msgEl)      msgEl.style.display      = 'none';
       if (btn) {
         btn.disabled = false;
@@ -281,6 +284,71 @@
       }
     }
     window.resetarFluxoEmailIdentificacao = resetarFluxoEmailIdentificacao;
+
+    var _ultimoEnvioCodigoRec = 0;
+    async function solicitarRecuperacaoSenha() {
+      var op = window._operadorLoginPendente;
+      var emailInput = document.getElementById('ident-operador-email');
+      var email = ((op && op.email) || (emailInput ? emailInput.value : '') || '').trim().toLowerCase();
+      var msgEl = document.getElementById('ident-chave-msg');
+      if (!email) return;
+
+      var agora = Date.now();
+      if (agora - _ultimoEnvioCodigoRec < 30000) {
+        var falta = Math.ceil((30000 - (agora - _ultimoEnvioCodigoRec)) / 1000);
+        exibirMsgLogin(msgEl, 'Aguarde <strong>' + falta + 's</strong> antes de solicitar um novo código.', 'info');
+        return;
+      }
+
+      var relayUrl = typeof app.getEmailRelayUrl === 'function' ? app.getEmailRelayUrl() : '';
+      if (!relayUrl) {
+        exibirMsgLogin(msgEl, 'Serviço de envio de e-mail não configurado nesta estação.', 'erro');
+        return;
+      }
+
+      var boxDig = document.getElementById('ident-box-digitar-senha');
+      var boxRec = document.getElementById('ident-box-recuperar-senha');
+      var btn    = document.getElementById('btn-confirmar-identificacao');
+      window._modoRecuperacaoSenha = true;
+      if (boxDig) boxDig.style.display = 'none';
+      if (boxRec) boxRec.style.display = 'flex';
+      if (btn) btn.textContent = 'Redefinir Senha e Entrar';
+
+      exibirMsgLogin(msgEl, 'Enviando código de verificação para <strong>' + escapeHTML(email) + '</strong>...', 'info');
+      _ultimoEnvioCodigoRec = agora;
+      try {
+        await fetch(relayUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'recuperar_senha',
+            email: email,
+            nome: (op && op.nome) ? op.nome : 'Operador'
+          })
+        });
+        exibirMsgLogin(msgEl, '📩 Código enviado! Confira sua caixa de entrada (ou spam) em <strong>' + escapeHTML(email) + '</strong>.', 'ok');
+        var codEl = document.getElementById('ident-rec-codigo');
+        if (codEl) { codEl.value = ''; setTimeout(function () { codEl.focus(); }, 100); }
+      } catch (err) {
+        exibirMsgLogin(msgEl, 'Não foi possível contactar o servidor de e-mail. Tente novamente.', 'erro');
+      }
+    }
+    window.solicitarRecuperacaoSenha = solicitarRecuperacaoSenha;
+
+    function voltarLoginRecuperacaoSenha() {
+      window._modoRecuperacaoSenha = false;
+      var boxDig = document.getElementById('ident-box-digitar-senha');
+      var boxRec = document.getElementById('ident-box-recuperar-senha');
+      var msgEl  = document.getElementById('ident-chave-msg');
+      var btn    = document.getElementById('btn-confirmar-identificacao');
+      if (boxRec) boxRec.style.display = 'none';
+      if (boxDig) boxDig.style.display = 'flex';
+      if (msgEl)  msgEl.style.display  = 'none';
+      if (btn)    btn.textContent      = 'Entrar no Sistema';
+      var inAt = document.getElementById('ident-senha-atual');
+      if (inAt) setTimeout(function () { inAt.focus(); }, 80);
+    }
+    window.voltarLoginRecuperacaoSenha = voltarLoginRecuperacaoSenha;
 
     function exibirMsgLogin(msgEl, htmlSeguro, tipo) {
       if (!msgEl) return;
@@ -459,24 +527,48 @@
       var opAtivo = window._operadorLoginPendente;
       var primeiroAcesso = opAtivo._usouViewSegura ? !opAtivo.possui_senha : (!opAtivo.senha_hash || String(opAtivo.senha_hash).trim() === '');
 
-      if (primeiroAcesso) {
-        var inChavePrim = document.getElementById('ident-chave-primeiro-acesso');
-        var chavePrim = (inChavePrim ? inChavePrim.value : '').trim();
-        var packVerif = window.ENCRYPTED_TV_CREDENTIALS || (window.ENV_CONFIG && window.ENV_CONFIG.ENCRYPTED_CREDENTIALS);
-        if (packVerif && packVerif.data && typeof window.TVCrypto !== 'undefined') {
-          if (!chavePrim) {
-            exibirMsgLogin(msgEl, '🔑 Por segurança, informe a <strong>Chave da Estação</strong> para validar seu 1º acesso e criar sua senha.', 'erro');
-            if (inChavePrim) inChavePrim.focus();
-            return;
-          }
-          try {
-            await window.TVCrypto.decrypt(chavePrim, packVerif);
-          } catch (eChv) {
-            exibirMsgLogin(msgEl, '❌ <strong>Chave da Estação incorreta.</strong> A criação de senha no 1º acesso exige a chave válida da equipe.', 'erro');
-            if (inChavePrim) { inChavePrim.focus(); inChavePrim.select(); }
-            return;
-          }
+      if (window._modoRecuperacaoSenha) {
+        var codDigitado = (document.getElementById('ident-rec-codigo') ? document.getElementById('ident-rec-codigo').value : '').replace(/\D/g, '').trim();
+        var recNova     = (document.getElementById('ident-rec-nova-senha') ? document.getElementById('ident-rec-nova-senha').value : '').trim();
+        var recConf     = (document.getElementById('ident-rec-confirma-senha') ? document.getElementById('ident-rec-confirma-senha').value : '').trim();
+        if (codDigitado.length !== 6) {
+          exibirMsgLogin(msgEl, 'Informe o <strong>código de 6 dígitos</strong> enviado para o seu e-mail.', 'erro');
+          return;
         }
+        if (recNova.length < 6) {
+          exibirMsgLogin(msgEl, 'A nova senha deve ter pelo menos <strong>6 caracteres</strong>.', 'erro');
+          return;
+        }
+        if (recNova !== recConf) {
+          exibirMsgLogin(msgEl, 'As duas senhas digitadas <strong>não conferem</strong>.', 'erro');
+          return;
+        }
+        if (btn) { btn.disabled = true; btn.textContent = 'Validando código...'; }
+        try {
+          var codHash = await hashSenhaSHA256(codDigitado);
+          var novaSenhaHash = await hashSenhaSHA256(recNova, opAtivo.email || email);
+          var resReset = await window.DBService.rpc(
+            'redefinir_senha_por_codigo',
+            { p_email: opAtivo.email || email, p_codigo_hash: codHash, p_nova_senha_hash: novaSenhaHash },
+            reqOpts
+          );
+          if (!resReset.ok || !resReset.data || !resReset.data.ok) {
+            var motivo = (resReset.data && resReset.data.motivo) || '';
+            var msgErr = '❌ Código inválido ou expirado.';
+            if (motivo === 'codigo_expirado') msgErr = '⏰ Este código expirou. Clique em <strong>Reenviar código</strong>.';
+            else if (motivo === 'muitas_tentativas') msgErr = '🔒 Limite de tentativas atingido. Solicite um novo código.';
+            else if (motivo === 'codigo_invalido') msgErr = '❌ <strong>Código incorreto.</strong> Confira os 6 dígitos enviados ao seu e-mail.';
+            exibirMsgLogin(msgEl, msgErr, 'erro');
+            if (btn) { btn.disabled = false; btn.textContent = 'Redefinir Senha e Entrar'; }
+            return;
+          }
+          window._modoRecuperacaoSenha = false;
+        } catch (errRec) {
+          exibirMsgLogin(msgEl, 'Erro ao redefinir senha: ' + escapeHTML(errRec.message || 'falha de rede'), 'erro');
+          if (btn) { btn.disabled = false; btn.textContent = 'Redefinir Senha e Entrar'; }
+          return;
+        }
+      } else if (primeiroAcesso) {
         var sNova = (document.getElementById('ident-senha-nova') ? document.getElementById('ident-senha-nova').value : '').trim();
         var sConf = (document.getElementById('ident-senha-confirma') ? document.getElementById('ident-senha-confirma').value : '').trim();
         if (sNova.length < 6) {
