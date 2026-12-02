@@ -6,6 +6,17 @@ O formato é inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.
 
 ---
 
+## [Beta 22] - 2026-12-02
+
+### Adicionado
+- Preenchimento automático do destinatário padrão no **Relatório de Transmissões (Vivos)** a partir da tabela `configuracoes_praca` no Supabase somente quando a estação está conectada ao banco (em branco no modo offline e sem exposição de e-mails corporativos no código público).
+- Botão **+ Nova Observação** na página **Observações**, permitindo criar observações diretamente com o mesmo formulário de Ocorrências, seletor opcional de tempo de acompanhamento e finalização direta como **Concluído** (tanto no card quanto na ficha de detalhes).
+
+### Alterado
+- Página *Em Observação* renomeada para **Observações** e reposicionada no menu lateral esquerdo logo abaixo de **Ocorrências**, mantendo o recebimento de ocorrências enviadas em monitoramento pós-reparo.
+
+---
+
 ## [Beta 21] - 2026-12-02
 
 ### Adicionado

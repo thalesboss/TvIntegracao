@@ -29,6 +29,9 @@
       el.style.setProperty('display', 'none', 'important');
       el.style.pointerEvents = 'none';
     }
+    if (TVApp && TVApp.EventBus) {
+      TVApp.EventBus.emit('popup:closed', { id: id });
+    }
   }
 
   function toggleBtnIniciarSessao(checked) {

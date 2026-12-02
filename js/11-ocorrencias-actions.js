@@ -14,6 +14,56 @@
     var btnCriar    = document.getElementById('btn-criar');
     var novaFile    = document.getElementById('nova-arquivos');
     var novaPrevs   = document.getElementById('nova-previews');
+    var _modoNovaModal = 'ocorrencia';
+
+    function configurarModoNovaModal(modo) {
+      _modoNovaModal = (modo === 'observacao') ? 'observacao' : 'ocorrencia';
+      var isObs = (_modoNovaModal === 'observacao');
+      var titleEl = document.getElementById('nova-title');
+      var subEl = document.getElementById('nova-subtitle');
+      var lblTitulo = document.getElementById('nova-titulo-label');
+      var metaBox = document.getElementById('nova-obs-meta-box');
+      var iconBox = document.getElementById('nova-modal-icon');
+      if (titleEl) titleEl.textContent = isObs ? 'Nova Observação' : 'Nova Ocorrência';
+      if (subEl) subEl.textContent = isObs
+        ? 'Registre uma observação para acompanhamento entre turnos.'
+        : 'Preencha os campos obrigatórios para registrar.';
+      if (lblTitulo) lblTitulo.textContent = isObs ? 'Título da Observação ' : 'Título da Ocorrência ';
+      if (novaTitulo) novaTitulo.placeholder = isObs
+        ? 'Descreva brevemente a observação...'
+        : 'Descreva brevemente a ocorrência...';
+      if (novaDesc) novaDesc.placeholder = isObs
+        ? 'Descreva a observação em detalhes: o que acompanhar, onde e orientações para os próximos turnos... (mínimo 10 caracteres)'
+        : 'Descreva a ocorrência em detalhes: o que aconteceu, onde, qual o impacto e as ações necessárias... (mínimo 10 caracteres)';
+      if (btnCriar) btnCriar.textContent = isObs ? 'Criar Observação' : 'Criar Ocorrência';
+      if (metaBox) metaBox.style.display = isObs ? 'block' : 'none';
+      if (iconBox) {
+        iconBox.classList.remove('icon-green', 'icon-blue');
+        iconBox.classList.add(isObs ? 'icon-blue' : 'icon-green');
+      }
+      if (typeof window.lucide !== 'undefined' && window.lucide.createIcons) {
+        try { window.lucide.createIcons(); } catch (e) {}
+      }
+    }
+
+    function abrirNovaObservacao() {
+      configurarModoNovaModal('observacao');
+      var metaSel = document.getElementById('nova-obs-horas');
+      if (metaSel) metaSel.value = '0';
+      if (typeof window.abrirPopup === 'function') window.abrirPopup('popup-nova-oc');
+      setTimeout(function () {
+        if (novaTitulo) novaTitulo.focus();
+      }, 60);
+    }
+    window.abrirNovaObservacao = abrirNovaObservacao;
+
+    if (app.EventBus && typeof app.EventBus.on === 'function') {
+      app.EventBus.on('popup:closed', function (ev) {
+        if (ev && ev.id === 'popup-nova-oc' && _modoNovaModal !== 'ocorrencia') {
+          configurarModoNovaModal('ocorrencia');
+        }
+      });
+    }
 
     function validarNova() {
       var tituloVal = novaTitulo ? novaTitulo.value.trim() : '';
@@ -89,11 +139,12 @@
     window.atualizarSelectEquipamentosNovaOc = atualizarSelectEquipamentosNovaOc;
 
     function criarNovaOcorrencia() {
+      var isObs = (_modoNovaModal === 'observacao');
       var tituloVal = novaTitulo ? novaTitulo.value.trim() : '';
       var descVal = novaDesc ? novaDesc.value.trim() : '';
       if (!tituloVal) {
         if (typeof window.mostrarToast === 'function') {
-          window.mostrarToast('Título Necessário', 'Por favor, informe o título da ocorrência.', 'warning');
+          window.mostrarToast('Título Necessário', isObs ? 'Por favor, informe o título da observação.' : 'Por favor, informe o título da ocorrência.', 'warning');
         }
         if (novaTitulo) novaTitulo.focus();
         return;
@@ -111,18 +162,32 @@
       var isMine = (respVal === userAtual || respVal === 'Operador' || respVal.indexOf(userAtual) !== -1 || respVal.indexOf('Você') !== -1 || respVal.indexOf('Atribuir a mim') !== -1);
       var telVal = document.getElementById('nova-telejornal') ? document.getElementById('nova-telejornal').value : '';
       var eqVal  = document.getElementById('nova-equipamento') ? document.getElementById('nova-equipamento').value : '';
-      var tagsArr = ['Nova'];
+      var tagsArr = isObs ? ['Em Observação', 'Observação Direta'] : ['Nova'];
       if (telVal) tagsArr.push(telVal);
       if (eqVal)  tagsArr.push(eqVal);
       var anexosFinais = (Store.uploadedFilesStore['nova-previews'] || []).slice();
       var linkValRaw = document.getElementById('nova-link') ? document.getElementById('nova-link').value.trim() : '';
       var linkVal = linkValRaw ? Security.sanitizeExternalUrl(linkValRaw) : '';
-      var resInicial = { statusRes: 'Aberta', criadoPor: userAtual };
+      var agoraTs = Date.now();
+      var metaHorasSel = document.getElementById('nova-obs-horas');
+      var metaHorasObs = metaHorasSel ? Number(metaHorasSel.value) : 0;
+      if (isNaN(metaHorasObs) || metaHorasObs < 0) metaHorasObs = 0;
+
+      var resInicial = isObs
+        ? {
+            statusRes: 'Em Observação',
+            origemObservacao: 'direta',
+            inicioObservacao: agoraTs,
+            metaHorasObservacao: metaHorasObs,
+            validacoesTurno: [],
+            criadoPor: userAtual
+          }
+        : { statusRes: 'Aberta', criadoPor: userAtual };
       if (anexosFinais.length > 0) resInicial.anexos = anexosFinais;
       if (linkVal) resInicial.link = linkVal;
 
       var novo = {
-        id:           'oc_' + Date.now(),
+        id:           (isObs ? 'obs_' : 'oc_') + agoraTs,
         titulo:       tituloVal,
         prio:         document.getElementById('nova-prio') ? document.getElementById('nova-prio').value : 'Média',
         cat:          document.getElementById('nova-cat') ? document.getElementById('nova-cat').value : 'Equipamento',
@@ -136,8 +201,8 @@
         desc:         descVal,
         mine:         isMine,
         tags:         tagsArr,
-        status:       'aberta',
-        criado:       Date.now(),
+        status:       isObs ? 'arquivada' : 'aberta',
+        criado:       agoraTs,
         dataCriacao:  window.formatDataHoraLocal(),
         resolucao:    resInicial,
         anexos:       anexosFinais,
@@ -145,28 +210,37 @@
         _pendingSync: true
       };
 
-      var atualizouDash = false;
-      if (Store.dashboardMetrics) {
-        if (telVal && Store.dashboardMetrics.telejornal && Store.dashboardMetrics.telejornal[telVal]) {
-          Store.dashboardMetrics.telejornal[telVal].nc = (Store.dashboardMetrics.telejornal[telVal].nc || 0) + 1;
-          atualizouDash = true;
-        }
-        if (eqVal && Store.dashboardMetrics.equipamento && Store.dashboardMetrics.equipamento[eqVal]) {
-          Store.dashboardMetrics.equipamento[eqVal].nc = (Store.dashboardMetrics.equipamento[eqVal].nc || 0) + 1;
-          atualizouDash = true;
-        }
-        if (atualizouDash) {
-          if (typeof window.salvarDashboardMetricsStore === 'function') window.salvarDashboardMetricsStore();
-          if (typeof window.renderDashboards === 'function') window.renderDashboards();
+      if (!isObs) {
+        var atualizouDash = false;
+        if (Store.dashboardMetrics) {
+          if (telVal && Store.dashboardMetrics.telejornal && Store.dashboardMetrics.telejornal[telVal]) {
+            Store.dashboardMetrics.telejornal[telVal].nc = (Store.dashboardMetrics.telejornal[telVal].nc || 0) + 1;
+            atualizouDash = true;
+          }
+          if (eqVal && Store.dashboardMetrics.equipamento && Store.dashboardMetrics.equipamento[eqVal]) {
+            Store.dashboardMetrics.equipamento[eqVal].nc = (Store.dashboardMetrics.equipamento[eqVal].nc || 0) + 1;
+            atualizouDash = true;
+          }
+          if (atualizouDash) {
+            if (typeof window.salvarDashboardMetricsStore === 'function') window.salvarDashboardMetricsStore();
+            if (typeof window.renderDashboards === 'function') window.renderDashboards();
+          }
         }
       }
 
       Store.ocorrencias = [novo].concat(Store.ocorrencias);
       window.save(Store.ocorrencias, novo, true);
+      if (isObs && app.EventBus && typeof app.EventBus.emit === 'function') {
+        app.EventBus.emit('observacao:criada', novo);
+      }
       Store.uploadedFilesStore['nova-previews'] = [];
       window.fecharPopup('popup-nova-oc');
       if (typeof window.adicionarNotificacao === 'function') {
-        window.adicionarNotificacao('Nova Ocorrência Criada', novo.titulo + ' (' + novo.prio + ' Prioridade)', novo.prio === 'Alta' ? 'warning' : 'info');
+        window.adicionarNotificacao(
+          isObs ? 'Nova Observação Criada' : 'Nova Ocorrência Criada',
+          novo.titulo + ' (' + novo.prio + ' Prioridade)',
+          novo.prio === 'Alta' ? 'warning' : 'info'
+        );
       }
       window.renderAll(true);
 
@@ -178,6 +252,7 @@
       if (document.getElementById('nova-prio')) document.getElementById('nova-prio').selectedIndex = 1;
       if (document.getElementById('nova-resp')) document.getElementById('nova-resp').selectedIndex = 0;
       if (document.getElementById('nova-cat'))  document.getElementById('nova-cat').selectedIndex  = 0;
+      if (metaHorasSel) metaHorasSel.value = '0';
       ['nova-local', 'nova-prazo', 'nova-link', 'nova-telejornal', 'nova-equipamento'].forEach(function (id) {
         var el = document.getElementById(id);
         if (el) el.value = '';

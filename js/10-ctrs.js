@@ -902,14 +902,49 @@
     }
   }
   window.limparFormularioCTRS = limparFormularioCTRS;
+  var _emailPadraoPorPracaMem = {};
+  function obterPracaAtualCTRS() {
+    var pracaEl = document.getElementById('ctrs-praca');
+    var raw = (pracaEl && pracaEl.value) ? pracaEl.value : (typeof window.getPracaAtual === 'function' ? window.getPracaAtual() : 'Juiz de Fora');
+    return String(raw || '').indexOf('Uber') !== -1 ? 'Uberlândia' : 'Juiz de Fora';
+  }
+  function buscarEmailPadraoPracaCTRS(praca) {
+    if (typeof window.isEstacaoConectadaTV !== 'function' || !window.isEstacaoConectadaTV()) {
+      return Promise.resolve('');
+    }
+    if (!window.DBService || typeof window.DBService.select !== 'function') {
+      return Promise.resolve('');
+    }
+    if (Object.prototype.hasOwnProperty.call(_emailPadraoPorPracaMem, praca)) {
+      return Promise.resolve(_emailPadraoPorPracaMem[praca] || '');
+    }
+    return window.DBService.select(
+      'configuracoes_praca',
+      'select=praca,email_relatorio_vivos&praca=eq.' + encodeURIComponent(praca) + '&limit=1'
+    ).then(function (res) {
+      if (!res || !res.ok || !Array.isArray(res.data) || !res.data.length) return '';
+      var email = String(res.data[0].email_relatorio_vivos || '').trim();
+      _emailPadraoPorPracaMem[praca] = email;
+      return email;
+    }).catch(function () {
+      return '';
+    });
+  }
   function enviarRelatorioTV() {
-    var resultado = gerarHTMLTemplateCTRS('');
+    var pracaAtiva = obterPracaAtualCTRS();
+    var conectada = typeof window.isEstacaoConectadaTV === 'function' && window.isEstacaoConectadaTV();
+    var emailInicial = (conectada && Object.prototype.hasOwnProperty.call(_emailPadraoPorPracaMem, pracaAtiva))
+      ? (_emailPadraoPorPracaMem[pracaAtiva] || '')
+      : '';
+    var resultado = gerarHTMLTemplateCTRS(emailInicial);
     var destInput = document.getElementById('enviar-ctrs-destinatario');
     var assuntoInput = document.getElementById('enviar-ctrs-assunto');
     var previewEl = document.getElementById('enviar-ctrs-preview');
+    var usuarioDigitouDest = false;
     if (destInput) {
-      destInput.value = '';
+      destInput.value = emailInicial;
       destInput.oninput = function() {
+        usuarioDigitouDest = true;
         if (previewEl) {
           previewEl.innerHTML = gerarHTMLTemplateCTRS(destInput.value).html;
         }
@@ -924,6 +959,17 @@
     if (typeof window.abrirPopup === 'function') window.abrirPopup('popup-enviar-relatorio-ctrs');
     if (typeof window.lucide !== 'undefined' && window.lucide.createIcons) {
       try { window.lucide.createIcons(); } catch (e) {}
+    }
+    if (conectada && !emailInicial) {
+      buscarEmailPadraoPracaCTRS(pracaAtiva).then(function (emailBanco) {
+        if (!emailBanco || usuarioDigitouDest) return;
+        if (destInput && !destInput.value.trim()) {
+          destInput.value = emailBanco;
+          if (previewEl) {
+            previewEl.innerHTML = gerarHTMLTemplateCTRS(emailBanco).html;
+          }
+        }
+      });
     }
     setTimeout(function() {
       if (destInput) destInput.focus();

@@ -1162,8 +1162,14 @@
       btnEditarFooter.style.display = (isRelatorioCTRSModal || isRecebimentoModal) ? 'none' : 'inline-flex';
     }
     if (btnResolverFooter) {
+      var isObsModal = !isRelatorioCTRSModal && !isRecebimentoModal && ocFound && ocFound.status === 'arquivada';
       var podeResolverDireto = !isRelatorioCTRSModal && !isRecebimentoModal && ((ocFound && ocFound.status === 'aberta') || isOcAberta);
-      btnResolverFooter.style.display = podeResolverDireto ? 'inline-flex' : 'none';
+      btnResolverFooter.style.display = (podeResolverDireto || isObsModal) ? 'inline-flex' : 'none';
+      if (isObsModal) {
+        btnResolverFooter.innerHTML = '<i data-lucide="check-circle-2" style="width:13px;height:13px;stroke-width:2.2;"></i> Concluir Observação';
+      } else if (podeResolverDireto) {
+        btnResolverFooter.innerHTML = '<i data-lucide="check-circle-2" style="width:13px;height:13px;stroke-width:2.2;"></i> Resolver Ocorrência';
+      }
     }
     if (btnExcluirFooter) {
       btnExcluirFooter.innerHTML = isRelatorioCTRSModal

@@ -332,7 +332,7 @@
       dashboard:              { page: 'page-dashboard',             title: 'Ocorrências' },
       checklist:              { page: 'page-checklist',             title: 'Rotinas & Lembretes' },
       ctrs:                   { page: 'page-ctrs',                  title: 'Relatório de Transmissões' },
-      arquivados:             { page: 'page-arquivados',            title: 'Em Observação — Monitoramento Pós-Reparo' },
+      arquivados:             { page: 'page-arquivados',            title: 'Observações' },
       historico:              { page: 'page-historico',             title: 'Histórico Geral de Registros' },
       lixeira:                { page: 'page-lixeira',               title: 'Lixeira' },
       resolvidas:             { page: 'page-resolvidas',            title: 'Dashboard Ocorrências — Resolução & Desempenho (Power BI)' },

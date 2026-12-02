@@ -355,16 +355,19 @@
       var res = (oc && oc.resolucao) ? oc.resolucao : {};
       var inicio = Number(res.inicioObservacao || res.data || (oc && oc.criado) || Date.now());
       if (isNaN(inicio) || inicio <= 0) inicio = Date.now();
-      var metaHoras = Number(res.metaHorasObservacao) || 24;
+      var metaRaw = (res.metaHorasObservacao !== undefined && res.metaHorasObservacao !== null) ? Number(res.metaHorasObservacao) : 24;
+      var semMeta = (metaRaw === 0);
+      var metaHoras = semMeta ? 0 : (metaRaw || 24);
       var decorridoMs = Math.max(0, Date.now() - inicio);
       var decorridoHoras = decorridoMs / (1000 * 60 * 60);
-      var pct = Math.min(100, Math.round((decorridoHoras / metaHoras) * 100));
-      var cumprida = decorridoHoras >= metaHoras;
+      var pct = semMeta ? 0 : Math.min(100, Math.round((decorridoHoras / metaHoras) * 100));
+      var cumprida = semMeta ? false : (decorridoHoras >= metaHoras);
       var tempoLabel = decorridoHoras < 1
         ? (Math.max(1, Math.round(decorridoHoras * 60)) + ' min')
         : (Math.floor(decorridoHoras) + 'h');
       return {
         inicio: inicio,
+        semMeta: semMeta,
         metaHoras: metaHoras,
         decorridoHoras: decorridoHoras,
         pct: pct,
@@ -429,7 +432,7 @@
         descResolucao:           res.descRes || '',
         historicoEdicoes:        oc.historicoEdicoes || res.historicoEdicoes || [],
         validacoesTurno:         Array.isArray(res.validacoesTurno) ? res.validacoesTurno : [],
-        metaHorasObservacao:     res.metaHorasObservacao || 24,
+        metaHorasObservacao:     (res.metaHorasObservacao !== undefined && res.metaHorasObservacao !== null) ? res.metaHorasObservacao : 24,
         inicioObservacao:        res.inicioObservacao || null,
         concluidoObservacaoPor:  res.concluidoObservacaoPor || '',
         concluidoObservacaoEm:   res.concluidoObservacaoEm || '',
@@ -453,6 +456,12 @@
       return itemHist;
     }
     window.sincronizarOcorrenciaNoHistorico = sincronizarOcorrenciaNoHistorico;
+
+    if (app.EventBus && typeof app.EventBus.on === 'function') {
+      app.EventBus.on('observacao:criada', function (obs) {
+        if (obs && obs.id) sincronizarOcorrenciaNoHistorico(obs);
+      });
+    }
 
     function registrarCheckObservacaoTurno(id) {
       var list = Store.ocorrencias || [];
@@ -515,10 +524,14 @@
       var oc = list[idx];
       var usuario = Session.getUserName();
       var agoraFmt = typeof window.formatDataHoraLocal === 'function' ? window.formatDataHoraLocal() : new Date().toLocaleString('pt-BR');
-      var tagsAtuais = (oc.tags || []).filter(function (t) { return t !== 'Arquivada' && t !== 'Em Observação'; });
-      if (tagsAtuais.indexOf('Validada Pós-Reparo') === -1) tagsAtuais.push('Validada Pós-Reparo');
+      var isObsDireta = (oc.resolucao && oc.resolucao.origemObservacao === 'direta') || (Array.isArray(oc.tags) && oc.tags.indexOf('Observação Direta') !== -1);
+      var tagsAtuais = (oc.tags || []).filter(function (t) { return t !== 'Arquivada' && t !== 'Em Observação' && t !== 'Observação Direta'; });
+      var tagConclusao = isObsDireta ? 'Concluída' : 'Validada Pós-Reparo';
+      if (tagsAtuais.indexOf(tagConclusao) === -1) tagsAtuais.push(tagConclusao);
       var resAtual = Object.assign({}, oc.resolucao || {}, {
-        statusRes: 'Resolvido (Validado Pós-Reparo)',
+        statusRes: isObsDireta ? 'Concluído' : 'Resolvido (Validado Pós-Reparo)',
+        resolvidoPor: usuario,
+        data: Date.now(),
         concluidoObservacaoPor: usuario,
         concluidoObservacaoEm: agoraFmt
       });
@@ -533,7 +546,13 @@
       if (typeof window.save === 'function') window.save(list, list[idx], false);
       if (typeof window.renderAll === 'function') window.renderAll(true);
       if (typeof window.mostrarToast === 'function') {
-        window.mostrarToast('Observação Concluída', '"' + (oc.titulo || 'Ocorrência') + '" cumpriu o período de testes e foi concluída definitivamente.', 'success');
+        window.mostrarToast(
+          'Observação Concluída',
+          isObsDireta
+            ? '"' + (oc.titulo || 'Observação') + '" foi marcada como concluída.'
+            : '"' + (oc.titulo || 'Ocorrência') + '" cumpriu o período de testes e foi concluída definitivamente.',
+          'success'
+        );
       }
     }
     window.concluirVerificacaoArquivado = concluirVerificacaoArquivado;
@@ -624,8 +643,8 @@
         container.innerHTML =
           '<div style="text-align:center;padding:48px 16px;background:var(--surface);border:1px solid var(--border-lt);border-radius:var(--r-lg);">' +
             '<i data-lucide="eye" style="width:36px;height:36px;color:var(--muted);stroke-width:1.5;margin-bottom:10px;"></i>' +
-            '<p style="color:var(--txt);font-size:14px;font-weight:600;">Nenhuma ocorrência em observação</p>' +
-            '<p style="color:var(--muted);font-size:12px;margin-top:3px;">Quando uma ocorrência for resolvida na opção \'Resolvido (Em Observação)\', ela ficará aqui para acompanhamento dos próximos turnos.</p>' +
+            '<p style="color:var(--txt);font-size:14px;font-weight:600;">Nenhuma observação ativa</p>' +
+            '<p style="color:var(--muted);font-size:12px;margin-top:3px;">Clique em <strong>Nova Observação</strong> acima ou envie uma ocorrência pela opção \'Resolvido (Em Observação)\' para acompanhar entre turnos.</p>' +
           '</div>';
         if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
         return;
@@ -634,6 +653,7 @@
         var plClass = typeof window.prioLine === 'function' ? window.prioLine(oc.prio) : 'pl-y';
         var tgClass = typeof window.tagClass === 'function' ? window.tagClass(oc.prio) : 'tag-y';
         var prog = calcularProgressoObservacao(oc);
+        var isObsDireta = (oc.resolucao && oc.resolucao.origemObservacao === 'direta') || (Array.isArray(oc.tags) && oc.tags.indexOf('Observação Direta') !== -1);
         var timeRel = typeof window.formatDataRelativa === 'function' ? window.formatDataRelativa(oc.criado || oc.dataCriacao) : '';
         var timeH = timeRel ? '<span class="oc-meta-item" style="color:var(--muted);"><i data-lucide="clock" style="width:11.5px;height:11.5px;stroke-width:2;color:var(--dim);"></i>' + escapeHTML(timeRel) + '</span>' : '';
         var localH = oc.local ? '<span class="oc-meta-item"><i data-lucide="map-pin" style="width:11.5px;height:11.5px;stroke-width:2;color:var(--dim);"></i>' + escapeHTML(oc.local) + '</span>' : '';
@@ -642,24 +662,33 @@
         var respH = '<span class="oc-meta-item"><i data-lucide="user-check" style="width:11.5px;height:11.5px;stroke-width:2;color:var(--blue);"></i>Criado por: <strong style="color:var(--txt);">' + escapeHTML(criadorArq) + '</strong></span>' +
                     '<span class="oc-meta-item"><i data-lucide="users" style="width:11.5px;height:11.5px;stroke-width:2;color:var(--dim);"></i>' + escapeHTML(respArq) + '</span>';
         var resolucaoH = (oc.resolucao && oc.resolucao.descRes) ? ('<p style="font-size:12px;color:var(--green-dk);background:#F0FDF4;padding:6px 10px;border-radius:6px;border:1px solid #BBF7D0;margin-top:6px;"><strong>Solução Aplicada:</strong> ' + escapeHTML(oc.resolucao.descRes) + '</p>') : '';
-        var progCor = prog.cumprida ? '#10B981' : '#6366F1';
-        var progBg  = prog.cumprida ? '#ECFDF5' : '#EEF2FF';
-        var progBdr = prog.cumprida ? '#A7F3D0' : '#C7D2FE';
-        var progTxt = prog.cumprida ? '#065F46' : '#3730A3';
-        var progressoObsH =
-          '<div style="margin-top:8px;padding:8px 10px;background:' + progBg + ';border:1px solid ' + progBdr + ';border-radius:8px;">' +
-            '<div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:700;color:' + progTxt + ';margin-bottom:5px;">' +
-              '<span style="display:inline-flex;align-items:center;gap:5px;">' +
-                (prog.cumprida
-                  ? '<i data-lucide="check-circle-2" style="width:13px;height:13px;stroke-width:2.3;"></i> Meta de observação cumprida — Pronto para concluir!'
-                  : ('<i data-lucide="clock" style="width:13px;height:13px;stroke-width:2.2;"></i> Em observação há ' + prog.tempoLabel + ' (Meta: ' + prog.metaHoras + 'h sem falhas)')) +
-              '</span>' +
-              '<span>' + prog.pct + '%</span>' +
-            '</div>' +
-            '<div style="width:100%;height:6px;background:rgba(255,255,255,0.75);border-radius:99px;overflow:hidden;">' +
-              '<div style="width:' + prog.pct + '%;height:100%;background:' + progCor + ';border-radius:99px;transition:width .3s ease;"></div>' +
-            '</div>' +
-          '</div>';
+        var progressoObsH = '';
+        if (prog.semMeta) {
+          progressoObsH =
+            '<div style="margin-top:8px;padding:7px 10px;background:#EEF2FF;border:1px solid #C7D2FE;border-radius:8px;font-size:11.5px;font-weight:600;color:#3730A3;display:flex;align-items:center;gap:6px;">' +
+              '<i data-lucide="eye" style="width:13px;height:13px;stroke-width:2.2;flex-shrink:0;"></i>' +
+              '<span>Em observação há ' + prog.tempoLabel + ' — clique em <strong>Concluir</strong> quando finalizado</span>' +
+            '</div>';
+        } else {
+          var progCor = prog.cumprida ? '#10B981' : '#6366F1';
+          var progBg  = prog.cumprida ? '#ECFDF5' : '#EEF2FF';
+          var progBdr = prog.cumprida ? '#A7F3D0' : '#C7D2FE';
+          var progTxt = prog.cumprida ? '#065F46' : '#3730A3';
+          progressoObsH =
+            '<div style="margin-top:8px;padding:8px 10px;background:' + progBg + ';border:1px solid ' + progBdr + ';border-radius:8px;">' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:700;color:' + progTxt + ';margin-bottom:5px;">' +
+                '<span style="display:inline-flex;align-items:center;gap:5px;">' +
+                  (prog.cumprida
+                    ? '<i data-lucide="check-circle-2" style="width:13px;height:13px;stroke-width:2.3;"></i> Meta de observação cumprida — Pronto para concluir!'
+                    : ('<i data-lucide="clock" style="width:13px;height:13px;stroke-width:2.2;"></i> Em observação há ' + prog.tempoLabel + ' (Meta: ' + prog.metaHoras + 'h sem falhas)')) +
+                '</span>' +
+                '<span>' + prog.pct + '%</span>' +
+              '</div>' +
+              '<div style="width:100%;height:6px;background:rgba(255,255,255,0.75);border-radius:99px;overflow:hidden;">' +
+                '<div style="width:' + prog.pct + '%;height:100%;background:' + progCor + ';border-radius:99px;transition:width .3s ease;"></div>' +
+              '</div>' +
+            '</div>';
+        }
         var carimbosH = '';
         if (prog.validacoes.length > 0) {
           carimbosH =
@@ -677,14 +706,19 @@
         var cardBorderStyle = prog.cumprida ? 'background:#FFFFFF;border-color:#A7F3D0;cursor:pointer;margin-bottom:10px;' : 'background:#FFFFFF;cursor:pointer;margin-bottom:10px;';
         var descClean = Markers.strip(oc.desc || '');
         var descRendered = typeof window.formatarTextoComLinks === 'function' ? window.formatarTextoComLinks(descClean, true) : escapeHTML(descClean);
+        var badgeObsTexto = isObsDireta ? 'Observação' : 'Em Observação';
+        var btnReabrirLabel = isObsDireta ? 'Abrir Ocorrência' : 'Voltou a Falhar';
+        var btnReabrirTitle = isObsDireta
+          ? 'Converter esta observação em uma ocorrência aberta'
+          : 'O problema retornou — reabrir ocorrência como Reincidente';
         return (
           '<article class="oc-card" tabindex="0" role="button" style="' + cardBorderStyle + '" onclick="verDetalhesHistoricoDirect(\'' + safeArqJsId + '\')">' +
             '<div class="prio-line ' + plClass + '"></div>' +
             '<div class="oc-body">' +
               '<div class="oc-header">' +
-                '<h3>' + escapeHTML(oc.titulo || 'Ocorrência') + '</h3>' +
+                '<h3>' + escapeHTML(oc.titulo || 'Observação') + '</h3>' +
                 '<span class="tag ' + tgClass + '">' + escapeHTML(oc.prio || 'Média') + '</span>' +
-                '<span class="tag tag-ind" style="font-weight:600;display:inline-flex;align-items:center;gap:4px;"><i data-lucide="eye" style="width:11px;height:11px;stroke-width:2.2;"></i> Em Observação</span>' +
+                '<span class="tag tag-ind" style="font-weight:600;display:inline-flex;align-items:center;gap:4px;"><i data-lucide="eye" style="width:11px;height:11px;stroke-width:2.2;"></i> ' + badgeObsTexto + '</span>' +
                 '<span class="tag tag-teal-soft">' + escapeHTML(oc.cat || 'Equipamento') + '</span>' +
                 (oc.equipamento ? '<span class="tag tag-blue-soft">' + escapeHTML(oc.equipamento) + '</span>' : '') +
               '</div>' +
@@ -702,14 +736,14 @@
               '</div>' +
             '</div>' +
             '<div class="oc-actions" style="flex-direction:column;align-items:stretch;justify-content:center;gap:6px;" onclick="event.stopPropagation();">' +
-              '<button class="btn-card-action btn-card-resolve" onclick="event.stopPropagation(); concluirVerificacaoArquivado(\'' + safeArqJsId + '\');" title="Encerrar observação e concluir definitivamente">' +
+              '<button class="btn-card-action btn-card-resolve" onclick="event.stopPropagation(); concluirVerificacaoArquivado(\'' + safeArqJsId + '\');" title="Marcar observação como concluída">' +
                 '<i data-lucide="check-circle-2" style="width:13px;height:13px;stroke-width:2.2;"></i> Concluir' +
               '</button>' +
-              '<button class="btn-card-action btn-card-restore" onclick="event.stopPropagation(); registrarCheckObservacaoTurno(\'' + safeArqJsId + '\');" title="Confirmar que foi testado e operou sem falhas neste turno">' +
+              '<button class="btn-card-action btn-card-restore" onclick="event.stopPropagation(); registrarCheckObservacaoTurno(\'' + safeArqJsId + '\');" title="Confirmar que foi checado e operou sem falhas neste turno">' +
                 '<i data-lucide="shield-check" style="width:13px;height:13px;stroke-width:2.2;"></i> Testado no Turno' +
               '</button>' +
-              '<button class="btn-card-action" style="background:#FEF2F2;color:#DC2626;border-color:#FECACA;" onclick="event.stopPropagation(); restaurarArquivadoParaAbertas(\'' + safeArqJsId + '\');" title="O problema retornou — reabrir ocorrência como Reincidente">' +
-                '<i data-lucide="alert-triangle" style="width:13px;height:13px;stroke-width:2.2;"></i> Voltou a Falhar' +
+              '<button class="btn-card-action" style="background:#FEF2F2;color:#DC2626;border-color:#FECACA;" onclick="event.stopPropagation(); restaurarArquivadoParaAbertas(\'' + safeArqJsId + '\');" title="' + btnReabrirTitle + '">' +
+                '<i data-lucide="alert-triangle" style="width:13px;height:13px;stroke-width:2.2;"></i> ' + btnReabrirLabel +
               '</button>' +
             '</div>' +
           '</article>'
@@ -728,6 +762,10 @@
       var targetTitulo = itemDetalhes.titulo;
       if (typeof window.fecharPopup === 'function') window.fecharPopup('popup-detalhes-historico');
       var oc = (Store.ocorrencias || []).find(function (o) { return o && (o.id === targetId || o.id === itemDetalhes.id || o.titulo === targetTitulo); });
+      if (oc && oc.status === 'arquivada') {
+        concluirVerificacaoArquivado(oc.id);
+        return;
+      }
       if (typeof window.abrirResolver === 'function') {
         window.abrirResolver(oc ? oc.id : targetId);
       }

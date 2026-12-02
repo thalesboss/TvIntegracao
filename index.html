@@ -7,7 +7,7 @@
   <title>TV Integração</title>
   <link rel="icon" type="image/png" href="assets/icons/favicon.png?v=7.9"/>
   <link rel="shortcut icon" href="assets/icons/favicon.ico?v=7.9"/>
-  <link rel="stylesheet" href="style.css?v=21.0"/>
+  <link rel="stylesheet" href="style.css?v=22.0"/>
   <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -189,18 +189,18 @@
 <div class="overlay" id="popup-nova-oc" hidden role="dialog" aria-modal="true" aria-labelledby="nova-title">
   <div class="modal modal-lg">
     <div class="modal-header">
-      <div class="modal-icon icon-green">
+      <div class="modal-icon icon-green" id="nova-modal-icon">
         <i data-lucide="plus" style="width:17px;height:17px;color:#fff;stroke-width:2.5;"></i>
       </div>
       <div>
         <h2 id="nova-title">Nova Ocorrência</h2>
-        <p>Preencha os campos obrigatórios para registrar.</p>
+        <p id="nova-subtitle">Preencha os campos obrigatórios para registrar.</p>
       </div>
       <button class="modal-close-btn" onclick="fecharPopup('popup-nova-oc')" title="Fechar"><i data-lucide="x" style="width:15px;height:15px;stroke-width:2.2;"></i></button>
     </div>
     <div class="modal-body">
       <div class="frow">
-        <label for="nova-titulo">Título da Ocorrência </label>
+        <label for="nova-titulo" id="nova-titulo-label">Título da Ocorrência </label>
         <input id="nova-titulo" type="text" placeholder="Descreva brevemente a ocorrência..."/>
       </div>
       <div class="fg2">
@@ -262,6 +262,20 @@
           <label for="nova-link">Link / URL Relacionado <span class="opt-badge">Opcional</span></label>
           <input id="nova-link" type="url" placeholder="Ex: https://sharepoint.com/... ou link do documento"/>
         </div>
+      </div>
+      <div class="frow" id="nova-obs-meta-box" style="display:none;background:#EEF2FF;border:1px solid #C7D2FE;border-radius:10px;padding:10px 12px;">
+        <label for="nova-obs-horas" style="color:#3730A3;font-size:12px;font-weight:700;display:flex;align-items:center;gap:6px;">
+          <i data-lucide="eye" style="width:13px;height:13px;stroke-width:2.2;"></i>
+          Tempo de Acompanhamento da Observação <span class="opt-badge">Opcional</span>
+        </label>
+        <select id="nova-obs-horas" style="margin-top:4px;background:#FFFFFF;">
+          <option value="0" selected>Sem prazo fixo (concluir manualmente)</option>
+          <option value="12">12 horas (próximo turno)</option>
+          <option value="24">24 horas (1 dia)</option>
+          <option value="48">48 horas (2 dias)</option>
+          <option value="72">72 horas (3 dias)</option>
+          <option value="168">7 dias</option>
+        </select>
       </div>
       <div class="frow">
         <label for="nova-desc">Descrição Detalhada </label>
@@ -1382,6 +1396,11 @@
       <i data-lucide="home" style="width:15px;height:15px;stroke-width:2;"></i>
       <span class="s-label">Ocorrências</span>
     </div>
+    <div class="s-btn" onclick="irPara('arquivados',this)" role="button" tabindex="0">
+      <i data-lucide="eye" style="width:15px;height:15px;stroke-width:2;"></i>
+      <span class="s-label">Observações</span>
+      <span class="arquivados-badge" style="display:none;margin-left:auto;background:#EEF2FF;color:#4F46E5;border:1px solid #C7D2FE;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:10px;">0</span>
+    </div>
     <div class="s-btn" onclick="irPara('checklist',this)" role="button" tabindex="0">
       <i data-lucide="check-square" style="width:15px;height:15px;stroke-width:2;"></i>
       <span class="s-label">Rotinas & Lembretes</span>
@@ -1394,11 +1413,6 @@
     <div class="s-btn" id="sidebar-btn-ronda" onclick="irPara('ronda',this)" role="button" tabindex="0" style="display:none;">
       <i data-lucide="activity" style="width:15px;height:15px;stroke-width:2;"></i>
       <span class="s-label">Relatório de Tecnologia</span>
-    </div>
-    <div class="s-btn" onclick="irPara('arquivados',this)" role="button" tabindex="0">
-      <i data-lucide="eye" style="width:15px;height:15px;stroke-width:2;"></i>
-      <span class="s-label">Em Observação</span>
-      <span class="arquivados-badge" style="display:none;margin-left:auto;background:#EEF2FF;color:#4F46E5;border:1px solid #C7D2FE;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:10px;">0</span>
     </div>
     <div class="s-btn" onclick="irPara('historico',this)" role="button" tabindex="0">
       <i data-lucide="clock" style="width:15px;height:15px;stroke-width:2;"></i>
@@ -3041,20 +3055,26 @@
       </div>
     </div>
   </main>
-  <main class="page" id="page-arquivados" aria-label="Em Observação">
+  <main class="page" id="page-arquivados" aria-label="Observações">
     <div class="rel-layout">
       <div class="rel-center">
-        <div class="sec-header" style="margin-bottom:14px;gap:14px;flex-wrap:wrap;">
+        <div class="sec-header" style="margin-bottom:14px;gap:12px;flex-wrap:wrap;align-items:center;">
           <div style="min-width:220px;flex:1;">
-            <h2 style="font-size:16px;font-weight:700;margin:0;">Em Observação</h2>
-            <p style="font-size:12px;color:var(--muted);margin:2px 0 0 0;">Ocorrências resolvidas mantidas em monitoramento pós-reparo entre turnos.</p>
+            <h2 style="font-size:16px;font-weight:700;margin:0;">Observações</h2>
+            <p style="font-size:12px;color:var(--muted);margin:2px 0 0 0;">Registre observações operacionais e acompanhe ocorrências enviadas em monitoramento entre turnos.</p>
           </div>
-          <div class="pills" role="group" aria-label="Filtros Em Observação" style="flex-shrink:0;">
-            <button class="pill on" style="white-space:nowrap;" onclick="filtrarArquivados(this, 'todas')">Todas</button>
-            <button class="pill"    style="white-space:nowrap;" onclick="filtrarArquivados(this, 'prontas')">Prontas</button>
-            <button class="pill"    style="white-space:nowrap;" onclick="filtrarArquivados(this, 'alta')">Alta</button>
-            <button class="pill"    style="white-space:nowrap;" onclick="filtrarArquivados(this, 'media')">Média</button>
-            <button class="pill"    style="white-space:nowrap;" onclick="filtrarArquivados(this, 'baixa')">Baixa</button>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div class="pills" role="group" aria-label="Filtros de Observações" style="flex-shrink:0;">
+              <button class="pill on" style="white-space:nowrap;" onclick="filtrarArquivados(this, 'todas')">Todas</button>
+              <button class="pill"    style="white-space:nowrap;" onclick="filtrarArquivados(this, 'prontas')">Prontas</button>
+              <button class="pill"    style="white-space:nowrap;" onclick="filtrarArquivados(this, 'alta')">Alta</button>
+              <button class="pill"    style="white-space:nowrap;" onclick="filtrarArquivados(this, 'media')">Média</button>
+              <button class="pill"    style="white-space:nowrap;" onclick="filtrarArquivados(this, 'baixa')">Baixa</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" onclick="abrirNovaObservacao()" style="display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:7px 14px;font-weight:600;">
+              <i data-lucide="plus" style="width:14px;height:14px;stroke-width:2.5;"></i>
+              Nova Observação
+            </button>
           </div>
         </div>
         <div id="arquivados-list" class="oc-list" style="display:flex;flex-direction:column;gap:10px;">
@@ -3145,6 +3165,6 @@
   </main>
 </div>
 <script src="config.js" onerror="window.ENV_CONFIG=window.ENV_CONFIG||{};"></script>
-<script src="script.js?v=21.0"></script>
+<script src="script.js?v=22.0"></script>
 </body>
 </html>
