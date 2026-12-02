@@ -240,16 +240,6 @@
         c.classList.remove('active');
       });
       if (el) el.classList.add('active');
-      var titleEl = document.getElementById('reminders-current-view-title');
-      if (titleEl) {
-        var mapTitles = {
-          todos: 'Todas as Rotinas & Lembretes',
-          pendentes: 'Itens Pendentes de Checagem',
-          rotina: 'Procedimentos Preventivos da TV',
-          concluidos: 'Itens Verificados & Concluídos'
-        };
-        titleEl.innerHTML = '<i data-lucide="list-checks" style="width:15px;height:15px;stroke-width:2;"></i> ' + escapeHTML(mapTitles[tipo] || 'Itens');
-      }
       renderChecklist();
     }
     window.filtrarChecklist = filtrarChecklist;
@@ -374,7 +364,6 @@
     window.criarOcorrenciaDoChecklist = criarOcorrenciaDoChecklist;
 
     function carregarOperadoresSugeridos() {
-      var datalist = document.getElementById('lista-operadores-sugeridos');
       if (!window.DBService || typeof window.DBService.select !== 'function') return;
       window.DBService.select('operadores', 'select=id,nome&ativo=eq.true&order=nome.asc')
         .then(function (res) {
@@ -386,9 +375,6 @@
           var usuarioAtual = Session.getUserName();
           if (operadoresMap[usuarioAtual]) {
             Store.operadorUuidAtual = operadoresMap[usuarioAtual];
-          }
-          if (datalist) {
-            datalist.innerHTML = '';
           }
           sincronizarChecklistNuvem();
         })
@@ -460,7 +446,6 @@
         });
     }
     window.sincronizarChecklistNuvem = sincronizarChecklistNuvem;
-    window.sincronizarLembretesPessoaisNuvem = sincronizarChecklistNuvem;
 
     function salvarRotinaPadraoNuvem(item) {
       if (!window.DBService || typeof window.DBService.upsert !== 'function' || !item) return;

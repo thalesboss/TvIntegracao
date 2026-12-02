@@ -68,9 +68,6 @@
 .s-btn.active i {
   color: #FFFFFF !important;
 }
-.s-badge {
-  display: none !important;
-}
 .s-footer {
   padding: 10px 12px;
   border-top: 1px solid var(--border);

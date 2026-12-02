@@ -285,23 +285,6 @@
   align-items: center;
   gap: 6px;
 }
-.reminders-reset-btn {
-  background: transparent;
-  border: none;
-  color: #007aff;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: background 0.15s ease;
-}
-.reminders-reset-btn:hover {
-  background: rgba(0, 122, 255, 0.08);
-}
 .reminders-list {
   list-style: none;
   margin: 0;

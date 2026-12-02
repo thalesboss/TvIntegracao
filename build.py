@@ -12,6 +12,7 @@ Uso:
 """
 
 import argparse
+import json
 from pathlib import Path
 import re
 import shutil
@@ -156,7 +157,8 @@ def read_text_normalized(path: Path) -> str:
 
 
 def check_html_integrity(html_path: Path) -> list:
-    """Verifica IDs duplicados no index.html."""
+    """Verifica IDs duplicados e consistencia de versao cache-busting no index.html."""
+    errors = []
     html = read_text_normalized(html_path)
     ids = re.findall(r'\bid=["\']([^"\']+)["\']', html)
     counts = {}
@@ -164,8 +166,120 @@ def check_html_integrity(html_path: Path) -> list:
         counts[item] = counts.get(item, 0) + 1
     dups = {k: v for k, v in counts.items() if v > 1}
     if dups:
-        return [f'index.html: IDs duplicados encontrados: {dups}']
-    return []
+        errors.append(f'index.html: IDs duplicados encontrados: {dups}')
+
+    css_versions = re.findall(r'style\.css\?v=([^"\'\s>]+)', html)
+    js_versions = re.findall(r'script\.js\?v=([^"\'\s>]+)', html)
+    if not css_versions or not js_versions:
+        errors.append('index.html: referencias style.css?v= ou script.js?v= ausentes.')
+    elif set(css_versions) != set(js_versions) or len(set(css_versions)) != 1:
+        errors.append(
+            f'index.html: versoes cache-busting divergentes '
+            f'(style.css={css_versions}, script.js={js_versions}). Use: python build.py --bump <versao>'
+        )
+    return errors
+
+
+def check_orphan_assets() -> list:
+    """Garante que nenhum arquivo em css/ ou js/ ficou fora das listas do build.py."""
+    errors = []
+    disk_css = sorted(p.name for p in (ROOT / 'css').glob('*.css'))
+    disk_js = sorted(p.name for p in (ROOT / 'js').glob('*.js'))
+
+    orphan_css = sorted(set(disk_css) - set(CSS_FILES))
+    orphan_js = sorted(set(disk_js) - set(JS_FILES))
+    if orphan_css:
+        errors.append(f'css/: arquivo(s) fora de CSS_FILES em build.py: {orphan_css}')
+    if orphan_js:
+        errors.append(f'js/: arquivo(s) fora de JS_FILES em build.py: {orphan_js}')
+    return errors
+
+
+def validate_architecture() -> list:
+    """Valida fronteiras arquiteturais e exports globais com base em architecture.rules.json."""
+    rules_path = ROOT / 'architecture.rules.json'
+    if not rules_path.is_file():
+        return ['architecture.rules.json ausente na raiz do projeto.']
+
+    rules = json.loads(read_text_normalized(rules_path))
+    layers = rules.get('layers', {})
+    allowed_layer_deps = rules.get('allowedLayerDeps', {})
+    module_exceptions = rules.get('allowedModuleExceptions', {})
+    allowed_dup_exports = set(rules.get('allowedDuplicateWindowExports', []))
+
+    errors = []
+    file_to_layer = {}
+    for layer_name, files in layers.items():
+        for fname in files:
+            if fname in file_to_layer:
+                errors.append(f'architecture.rules.json: {fname} listado em mais de uma camada.')
+            file_to_layer[fname] = layer_name
+
+    for fname in JS_FILES:
+        if fname not in file_to_layer:
+            errors.append(f'architecture.rules.json: modulo {fname} nao classificado em nenhuma camada.')
+    for fname in file_to_layer:
+        if fname not in JS_FILES:
+            errors.append(f'architecture.rules.json: modulo desconhecido {fname} nao existe em JS_FILES.')
+
+    if errors:
+        return errors
+
+    js_dir = ROOT / 'js'
+    exports = {}
+    owner = {}
+    for fname in JS_FILES:
+        cleaned = strip_js_comments_and_strings(read_text_normalized(js_dir / fname))
+        ex = set(re.findall(r'window\.([A-Za-z_][A-Za-z0-9_]*)\s*=(?!=)', cleaned))
+        exports[fname] = ex
+        for sym in ex:
+            owner.setdefault(sym, []).append(fname)
+
+    for sym, owners in sorted(owner.items()):
+        if len(owners) > 1 and sym not in allowed_dup_exports:
+            errors.append(
+                f'Arquitetura: export global duplicado window.{sym} em {owners}. '
+                f'Evite sobrescrever globais ou declare excecao em architecture.rules.json.'
+            )
+
+    for fname in JS_FILES:
+        cleaned = strip_js_comments_and_strings(read_text_normalized(js_dir / fname))
+        refs = set(re.findall(r'window\.([A-Za-z_][A-Za-z0-9_]*)', cleaned))
+        src_layer = file_to_layer[fname]
+        allowed_layers = set(allowed_layer_deps.get(src_layer, []))
+        allowed_mod_exc = set(module_exceptions.get(fname, []))
+
+        violations = {}
+        for sym in refs:
+            if sym in exports[fname]:
+                continue
+            for target_file in owner.get(sym, []):
+                if target_file == fname:
+                    continue
+                target_layer = file_to_layer[target_file]
+                if target_layer not in allowed_layers and target_file not in allowed_mod_exc:
+                    violations.setdefault(target_file, []).append(sym)
+
+        for target_file, syms in sorted(violations.items()):
+            errors.append(
+                f'Arquitetura: {fname} ({src_layer}) nao pode depender de '
+                f'{target_file} ({file_to_layer[target_file]}) via {sorted(syms)}. '
+                f'Use TVApp.EventBus/Store ou registre excecao justificada em architecture.rules.json.'
+            )
+
+    return errors
+
+
+def check_bundle_sync(css_bundled: str, js_bundled: str) -> list:
+    """Em modo --check, garante que style.css e script.js estao sincronizados com css/ e js/."""
+    errors = []
+    css_disk = ROOT / 'style.css'
+    js_disk = ROOT / 'script.js'
+    if not css_disk.is_file() or read_text_normalized(css_disk) != css_bundled:
+        errors.append('style.css esta desatualizado em relacao a css/. Execute: python build.py')
+    if not js_disk.is_file() or read_text_normalized(js_disk) != js_bundled:
+        errors.append('script.js esta desatualizado em relacao a js/. Execute: python build.py')
+    return errors
 
 
 def bundle_css(write: bool = True) -> tuple:
@@ -251,7 +365,11 @@ def main() -> int:
     write = not args.check
     css_bundled, css_count = bundle_css(write=write)
     js_bundled, js_count, errors = bundle_js(write=write)
+    errors.extend(check_orphan_assets())
+    errors.extend(validate_architecture())
     errors.extend(check_html_integrity(ROOT / 'index.html'))
+    if args.check:
+        errors.extend(check_bundle_sync(css_bundled, js_bundled))
 
     if errors:
         for err in errors:
@@ -268,7 +386,7 @@ def main() -> int:
     mode_lbl = 'CHECK' if args.check else 'BUILD'
     print(f'[{mode_lbl} OK] CSS: {css_count} arquivos ({len(css_bundled.splitlines())} linhas, {len(css_bundled)} bytes)')
     print(f'[{mode_lbl} OK] JS:  {js_count} arquivos ({len(js_bundled.splitlines())} linhas, {len(js_bundled)} bytes)')
-    print(f'[{mode_lbl} OK] Sintaxe JS e integridade do index.html validadas sem erros.')
+    print(f'[{mode_lbl} OK] Sintaxe JS, arquitetura (architecture.rules.json) e index.html validados sem erros.')
     return 0
 
 

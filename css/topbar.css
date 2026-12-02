@@ -39,59 +39,6 @@
   letter-spacing: -0.015em;
   flex: 1;
 }
-.chip {
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 3.5px 12px;
-  border-radius: 20px;
-  background: var(--blue-lt);
-  color: var(--blue);
-  border: 1px solid var(--blue-border);
-  display: inline-flex;
-  align-items: center;
-  box-shadow: var(--shadow-sm);
-}
-.cloud-status {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3.5px 10px;
-  border-radius: 20px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition: all 0.2s ease;
-  user-select: none;
-  box-shadow: var(--shadow-sm);
-  cursor: pointer;
-}
-.cloud-status:hover {
-  filter: brightness(0.96);
-  transform: translateY(-0.5px);
-}
-.cloud-status.online {
-  background: #F0FDF4;
-  color: #166534;
-  border: 1px solid #BBF7D0;
-}
-.cloud-status.online .cloud-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #16A34A;
-  box-shadow: 0 0 6px rgba(22, 163, 74, 0.7);
-}
-.cloud-status.offline {
-  background: #FEF2F2;
-  color: #991B1B;
-  border: 1px solid #FECACA;
-}
-.cloud-status.offline .cloud-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #EF4444;
-  box-shadow: 0 0 6px rgba(239, 68, 68, 0.6);
-}
 .notif-btn {
   position: relative;
   width: 32px;

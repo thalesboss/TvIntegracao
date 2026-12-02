@@ -217,7 +217,6 @@
 .pl-g { background: var(--green); }
 .pl-b { background: #0071E3; }
 .pl-ind { background: #4F46E5; }
-.pl-gray { background: #94A3B8; }
 .oc-body {
   flex: 1;
   min-width: 0;
@@ -280,8 +279,7 @@
   flex-shrink: 0;
   padding-left: 8px;
 }
-.btn-card-action,
-.btn-apple-action {
+.btn-card-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -296,14 +294,12 @@
   user-select: none;
   min-width: 96px;
 }
-.btn-card-resolve,
-.btn-apple-resolve {
+.btn-card-resolve {
   background: #ECFDF5;
   color: #059669;
   border-color: #A7F3D0;
 }
-.btn-card-resolve:hover,
-.btn-apple-resolve:hover {
+.btn-card-resolve:hover {
   background: #D1FAE5;
   color: #047857;
   border-color: #6EE7B7;

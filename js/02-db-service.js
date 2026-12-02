@@ -557,9 +557,6 @@
               var idsNaLixeira = (Store.lixeiraData || []).map(function (item) { return item.id; });
               Store.ocorrencias = mesclarOcorrencias(Store.ocorrencias, res.data, idsNaLixeira);
               Storage.setJSON(KEYS.OCORRENCIAS_CACHE, Store.ocorrencias);
-              window._lastOcSyncSig = Store.ocorrencias.map(function (o) {
-                return o.id + '_' + o.status + '_' + (o.criado || 0);
-              }).join('|');
               if (typeof window.renderAll === 'function') window.renderAll(true);
               return true;
             }
@@ -612,9 +609,6 @@
             });
             Store.historicoSeedData = remoteFiltered;
             Storage.setJSON(KEYS.HISTORICO_CACHE, Store.historicoSeedData);
-            window._lastHistSyncSig = Store.historicoSeedData.map(function (h) {
-              return h.id + '_' + (h.status || '');
-            }).join('|');
             if (typeof window.sincronizarRecebimentosExistentesNoCatalogo === 'function') {
               try { window.sincronizarRecebimentosExistentesNoCatalogo(false); } catch (eRec) {}
             }
@@ -721,8 +715,6 @@
     window.tentarReconectarImediato = tentarReconectarImediato;
 
     function updateCloudStatus(isOnline, customText) {
-      var indicator = document.getElementById('cloud-status-indicator');
-      var btnTopbar = document.getElementById('btn-conectar-nuvem-topbar');
       var offBanner = document.getElementById('offline-status-banner');
       var offBannerTxt = document.getElementById('offline-status-banner-txt');
       if (isOnline) {
@@ -732,25 +724,11 @@
           clearTimeout(_reconnectTimer);
           _reconnectTimer = null;
         }
-        if (indicator) {
-          indicator.className = 'cloud-status online';
-          indicator.title = 'Sincronização ativa em tempo real (Clique para gerenciar)';
-          indicator.innerHTML = '<span class="cloud-dot"></span><span class="cloud-text">' + escapeHTML(customText || 'Sincronizado') + '</span>';
-        }
-        if (btnTopbar) btnTopbar.style.display = 'none';
         if (offBanner) offBanner.style.display = 'none';
       } else {
         _cloudConnected = false;
         var estaConfigurado = isEstacaoConectadaTV();
         var texto = customText || (estaConfigurado ? 'Reconectando...' : 'Modo Offline');
-        if (indicator) {
-          indicator.className = 'cloud-status offline';
-          indicator.title = estaConfigurado
-            ? 'Desconectado da rede — reconectando automaticamente... (Clique para gerenciar)'
-            : 'Modo Offline (Clique para conectar à rede)';
-          indicator.innerHTML = '<span class="cloud-dot"></span><span class="cloud-text">' + escapeHTML(texto) + '</span>';
-        }
-        if (btnTopbar) btnTopbar.style.display = 'inline-flex';
         if (offBanner) {
           offBanner.style.display = 'inline-flex';
           if (offBannerTxt) {

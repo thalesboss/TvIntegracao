@@ -13,7 +13,6 @@ html, body {
 :root {
   --blue:        #0071E3;
   --blue-hover:  #0077ED;
-  --blue-active: #005BB5;
   --blue-lt:     rgba(0, 113, 227, 0.08);
   --blue-border: rgba(0, 113, 227, 0.24);
   --red:         #FF3B30;
@@ -26,7 +25,6 @@ html, body {
   --green-lt:    rgba(52, 199, 89, 0.10);
   --green-border:rgba(52, 199, 89, 0.25);
   --yellow:      #FF9500;
-  --yellow-hover:#E68600;
   --yellow-lt:   rgba(255, 149, 0, 0.10);
   --yellow-border:rgba(255, 149, 0, 0.24);
   --indigo:      #5856D6;
@@ -45,19 +43,15 @@ html, body {
   --topbar-bg:   rgba(255, 255, 255, 0.65);
   --border:      rgba(0, 0, 0, 0.09);
   --border-lt:   rgba(0, 0, 0, 0.055);
-  --border-subtle:rgba(0, 0, 0, 0.035);
   --r-2xl: 22px;
   --r-xl:  18px;
   --r-lg:  14px;
   --r-md:  10px;
   --r-sm:  7px;
-  --r-xs:  4px;
   --r-pill:9999px;
   --shadow-sm:  0 1px 2px rgba(0, 0, 0, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --shadow-md:  0 3px 10px rgba(0, 0, 0, 0.04), 0 1px 3px rgba(0, 0, 0, 0.02), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   --shadow-lg:  0 10px 28px -4px rgba(0, 0, 0, 0.07), 0 2px 6px rgba(0, 0, 0, 0.03), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   --shadow-modal:0 28px 72px -12px rgba(0, 0, 0, 0.22), 0 8px 24px -4px rgba(0, 0, 0, 0.08), inset 0 1px 1px 0 rgba(255, 255, 255, 0.95);
-  --shadow-pill: 0 2px 8px rgba(0, 0, 0, 0.07), 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
@@ -163,9 +157,6 @@ body {
 .s-btn.active .lucide,
 .s-btn.active i {
   color: #FFFFFF !important;
-}
-.s-badge {
-  display: none !important;
 }
 .s-footer {
   padding: 10px 12px;
@@ -411,59 +402,6 @@ body {
   letter-spacing: -0.015em;
   flex: 1;
 }
-.chip {
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 3.5px 12px;
-  border-radius: 20px;
-  background: var(--blue-lt);
-  color: var(--blue);
-  border: 1px solid var(--blue-border);
-  display: inline-flex;
-  align-items: center;
-  box-shadow: var(--shadow-sm);
-}
-.cloud-status {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3.5px 10px;
-  border-radius: 20px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition: all 0.2s ease;
-  user-select: none;
-  box-shadow: var(--shadow-sm);
-  cursor: pointer;
-}
-.cloud-status:hover {
-  filter: brightness(0.96);
-  transform: translateY(-0.5px);
-}
-.cloud-status.online {
-  background: #F0FDF4;
-  color: #166534;
-  border: 1px solid #BBF7D0;
-}
-.cloud-status.online .cloud-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #16A34A;
-  box-shadow: 0 0 6px rgba(22, 163, 74, 0.7);
-}
-.cloud-status.offline {
-  background: #FEF2F2;
-  color: #991B1B;
-  border: 1px solid #FECACA;
-}
-.cloud-status.offline .cloud-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #EF4444;
-  box-shadow: 0 0 6px rgba(239, 68, 68, 0.6);
-}
 .notif-btn {
   position: relative;
   width: 32px;
@@ -628,44 +566,8 @@ body {
   box-shadow: 0 4px 14px rgba(0, 122, 255, 0.15);
   transform: translateY(-2px);
 }
-.dash-card-add .dash-card-add-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--blue-lt);
-  color: var(--blue);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.2s ease;
-}
-.dash-card-add:hover .dash-card-add-icon {
-  background: var(--blue);
-  color: #FFFFFF;
-  transform: scale(1.08);
-}
-.dash-card-add .dash-card-add-label {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--blue);
-  letter-spacing: -0.01em;
-}
 .dash-card-new-anim {
   animation: pageFadeInScale 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-.praca-badge {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 3.5px 10px;
-  border-radius: 20px;
-  background: rgba(0, 122, 255, 0.08);
-  color: #007AFF;
-  border: 1px solid rgba(0, 122, 255, 0.2);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  box-shadow: var(--shadow-sm);
-  user-select: none;
 }
 .scroll-area {
   flex: 1;
@@ -1003,7 +905,6 @@ body {
 .pl-g { background: var(--green); }
 .pl-b { background: #0071E3; }
 .pl-ind { background: #4F46E5; }
-.pl-gray { background: #94A3B8; }
 .oc-body {
   flex: 1;
   min-width: 0;
@@ -1066,8 +967,7 @@ body {
   flex-shrink: 0;
   padding-left: 8px;
 }
-.btn-card-action,
-.btn-apple-action {
+.btn-card-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1082,14 +982,12 @@ body {
   user-select: none;
   min-width: 96px;
 }
-.btn-card-resolve,
-.btn-apple-resolve {
+.btn-card-resolve {
   background: #ECFDF5;
   color: #059669;
   border-color: #A7F3D0;
 }
-.btn-card-resolve:hover,
-.btn-apple-resolve:hover {
+.btn-card-resolve:hover {
   background: #D1FAE5;
   color: #047857;
   border-color: #6EE7B7;
@@ -1515,7 +1413,6 @@ input[type="checkbox"]:focus {
   .sidebar,
   .topbar,
   .notif-btn,
-  .cloud-status,
   .btn,
   button,
   .modal,
@@ -2449,26 +2346,6 @@ input[type="checkbox"]:focus {
   box-shadow: 0 14px 40px -8px rgba(0, 0, 0, 0.15), 0 2px 8px rgba(0, 0, 0, 0.05), inset 0 0 0 1px rgba(0, 0, 0, 0.06);
   user-select: none;
 }
-.beta-capsule,
-.apple-beta-capsule {
-  position: absolute;
-  top: -7px;
-  right: -6px;
-  background: rgba(28, 28, 30, 0.94);
-  color: #FFFFFF;
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  padding: 1px 5px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
-  line-height: 1.2;
-  pointer-events: none;
-  user-select: none;
-  z-index: 2;
-  text-transform: uppercase;
-}
 
 /* === css/checklist.css === */
 .checklist-scroll-area {
@@ -2757,23 +2634,6 @@ input[type="checkbox"]:focus {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.reminders-reset-btn {
-  background: transparent;
-  border: none;
-  color: #007aff;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 6px;
-  transition: background 0.15s ease;
-}
-.reminders-reset-btn:hover {
-  background: rgba(0, 122, 255, 0.08);
 }
 .reminders-list {
   list-style: none;

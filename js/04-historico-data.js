@@ -185,7 +185,6 @@
       return lista;
     }
     window.getHistoricoCompleto = getHistoricoCompleto;
-    window.loadHistorico = getHistoricoCompleto;
 
     function isItemDoUsuario(item) {
       var usuarioAtual = Session.getUserName().toLowerCase();

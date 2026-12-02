@@ -39,7 +39,6 @@
       { id: 'eng_gerador',     secao: 'energia',      nome: 'GERADOR' },
       { id: 'eng_nobreak',     secao: 'energia',      nome: 'NO-BREAK' }
     ];
-    window.RONDA_ITEMS_UDI = RONDA_ITEMS;
 
     function setRondaStatus(btn, status) {
       if (!btn) return;

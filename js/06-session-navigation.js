@@ -141,8 +141,7 @@
 
     function renderGridTurnosEntrada() {
       var sel = document.getElementById('entrada-turno-select');
-      var grid = document.getElementById('entrada-turnos-grid');
-      if (!sel && !grid) return;
+      if (!sel) return;
       var lista = TURNOS_OFICIAIS_TV.filter(function (t) { return t.escala === escalaTurnoEntradaAtiva; });
       var atualValido = lista.some(function (t) { return t.id === turnoSelecionadoEntradaId; });
       if (!atualValido) {
@@ -152,54 +151,18 @@
       var agora = new Date();
       var nowMin = agora.getHours() * 60 + agora.getMinutes();
       var isPlantao = (escalaTurnoEntradaAtiva === 'plantao');
-      if (sel) {
-        sel.innerHTML = lista.map(function (t) {
-          var ativo = (t.id === turnoSelecionadoEntradaId);
-          var proximo = (nowMin >= (t.inicioMin - 30) && nowMin < t.fimMin);
-          var horarioExibir = t.flexivel
-            ? calcularFaixaHorarioFlexivel(t, horaEntradaFlexPorTurno[t.id] || t.inicioPadrao)
-            : t.horario;
-          var prefixo = isPlantao ? 'Plantão ' : 'Turno ';
-          var sufixo = t.flexivel ? ' (Horário flexível)' : (proximo ? ' (Horário atual)' : '');
-          return '<option value="' + escapeHTML(t.id) + '"' + (ativo ? ' selected' : '') + '>' + escapeHTML(prefixo + t.codigo + ' — ' + horarioExibir + sufixo) + '</option>';
-        }).join('');
-        if (turnoSelecionadoEntradaId) sel.value = turnoSelecionadoEntradaId;
-        sel.style.borderColor = isPlantao ? '#FCA5A5' : 'var(--blue-border)';
-      }
-      if (grid) {
-        grid.innerHTML = lista.map(function (t) {
-          var ativo = (t.id === turnoSelecionadoEntradaId);
-          var proximo = (nowMin >= (t.inicioMin - 30) && nowMin < t.fimMin);
-          var horarioExibir = t.flexivel
-            ? calcularFaixaHorarioFlexivel(t, horaEntradaFlexPorTurno[t.id] || t.inicioPadrao)
-            : t.horario;
-          var corAcento = isPlantao ? '#DC2626' : '#0071E3';
-          var bgCard = ativo ? (isPlantao ? '#FEF2F2' : '#EFF6FF') : '#FFFFFF';
-          var bdrCard = ativo ? ('2px solid ' + corAcento) : '1px solid #E2E8F0';
-          var badgeBg = isPlantao ? (ativo ? '#DC2626' : '#FEE2E2') : (ativo ? '#0071E3' : '#DBEAFE');
-          var badgeTxt = ativo ? '#FFFFFF' : (isPlantao ? '#B91C1C' : '#1D4ED8');
-          var extras = '';
-          if (t.flexivel) {
-            extras += '<span style="font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:#EEF2FF;color:#4338CA;border:1px solid #C7D2FE;">Horário flexível</span>';
-          } else if (proximo) {
-            extras += '<span style="font-size:9.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">Horário atual</span>';
-          }
-          var safeTId = Security.sanitizeIdAttr(t.id);
-          return (
-            '<button type="button" onclick="selecionarTurnoEntrada(\'' + escapeJSString(safeTId) + '\')" style="text-align:left;padding:9px 11px;border-radius:10px;border:' + bdrCard + ';background:' + bgCard + ';cursor:pointer;display:flex;align-items:center;gap:10px;transition:all 0.14s ease;width:100%;">' +
-              '<span style="min-width:34px;height:28px;padding:0 7px;border-radius:7px;background:' + badgeBg + ';color:' + badgeTxt + ';font-size:12px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">' +
-                escapeHTML(t.codigo) +
-              '</span>' +
-              '<div style="flex:1;min-width:0;">' +
-                '<div style="display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;">' +
-                  '<span style="font-size:11.5px;font-weight:700;color:#0F172A;" id="turno-card-hor-' + safeTId + '">' + escapeHTML(horarioExibir) + '</span>' +
-                '</div>' +
-                (extras ? '<div style="margin-top:3px;display:flex;gap:4px;">' + extras + '</div>' : '') +
-              '</div>' +
-            '</button>'
-          );
-        }).join('');
-      }
+      sel.innerHTML = lista.map(function (t) {
+        var ativo = (t.id === turnoSelecionadoEntradaId);
+        var proximo = (nowMin >= (t.inicioMin - 30) && nowMin < t.fimMin);
+        var horarioExibir = t.flexivel
+          ? calcularFaixaHorarioFlexivel(t, horaEntradaFlexPorTurno[t.id] || t.inicioPadrao)
+          : t.horario;
+        var prefixo = isPlantao ? 'Plantão ' : 'Turno ';
+        var sufixo = t.flexivel ? ' (Horário flexível)' : (proximo ? ' (Horário atual)' : '');
+        return '<option value="' + escapeHTML(t.id) + '"' + (ativo ? ' selected' : '') + '>' + escapeHTML(prefixo + t.codigo + ' — ' + horarioExibir + sufixo) + '</option>';
+      }).join('');
+      if (turnoSelecionadoEntradaId) sel.value = turnoSelecionadoEntradaId;
+      sel.style.borderColor = isPlantao ? '#FCA5A5' : 'var(--blue-border)';
       atualizarBoxTurnoFlexivel();
     }
 
@@ -241,8 +204,6 @@
       var faixa = calcularFaixaHorarioFlexivel(t, horaEntradaFlexPorTurno[t.id] || t.inicioPadrao);
       var resumoEl = document.getElementById('entrada-turno-flex-resumo');
       if (resumoEl) resumoEl.textContent = faixa;
-      var cardHorEl = document.getElementById('turno-card-hor-' + Security.sanitizeIdAttr(t.id));
-      if (cardHorEl) cardHorEl.textContent = faixa;
       var selOpt = document.querySelector('#entrada-turno-select option[value="' + Security.sanitizeIdAttr(t.id) + '"]');
       if (selOpt) {
         var prefixo = (t.escala === 'plantao') ? 'Plantão ' : 'Turno ';
@@ -367,21 +328,21 @@
 
     /* ─── Roteador de Páginas (SPA Router) ─── */
     var pageMap = {
-      recebimento:            { page: 'page-recebimento',          title: 'Recebimento de Materiais',                 chip: 'Registro patrimonial e anexo de fotos/vídeos' },
-      dashboard:              { page: 'page-dashboard',            title: 'Ocorrências',                              chip: 'Gestão e acompanhamento de ocorrências' },
-      checklist:              { page: 'page-checklist',            title: 'Rotinas & Lembretes',                      chip: 'Monitoramento preventivo e rotinas do turno' },
-      ctrs:                   { page: 'page-ctrs',                 title: 'Relatório de Transmissões',                chip: 'Preencher após cada jornal' },
-      arquivados:             { page: 'page-arquivados',           title: 'Em Observação — Monitoramento Pós-Reparo', chip: 'Validação de estabilidade entre turnos' },
-      historico:              { page: 'page-historico',            title: 'Histórico Geral de Registros',             chip: 'Ocorrências, Relatórios e Recebimentos' },
-      lixeira:                { page: 'page-lixeira',              title: 'Lixeira',                                  chip: 'Itens excluídos retidos por 7 dias' },
-      resolvidas:             { page: 'page-resolvidas',           title: 'Dashboard Ocorrências — Resolução & Desempenho (Power BI)', chip: 'Dashboard de Métricas e Indicadores' },
-      dashboard_ocorrencias:  { page: 'page-resolvidas',           title: 'Dashboard Ocorrências — Resolução & Desempenho (Power BI)', chip: 'Dashboard de Métricas e Indicadores' },
-      dashboard_transmissoes: { page: 'page-dashboard-ocorrencias',title: 'Dashboard Transmissões — Transmissões ao Vivo',  chip: 'Transmissões em Tempo Real' },
-      compras_vendas:         { page: 'page-compras-vendas',       title: 'Solicitação de Compras',                   chip: 'Preencher solicitação de compra' },
-      orcamento:              { page: 'page-orcamento',            title: 'Orçamento Anual', chip: function () { return 'Ciclo ' + (new Date().getFullYear() + 1); } },
-      equipamentos:           { page: 'page-equipamentos',         title: 'Catálogo de Equipamentos & Ficha de Vida', chip: 'Inventário técnico integrado ao PostgreSQL' },
-      ronda:                  { page: 'page-ronda',                title: 'Relatório Diário — Tecnologia UDI',        chip: 'Ronda técnica de plantão e infraestrutura' },
-      config:                 { page: 'page-config',               title: 'Configurações',                            chip: 'Perfil e preferências' }
+      recebimento:            { page: 'page-recebimento',           title: 'Recebimento de Materiais' },
+      dashboard:              { page: 'page-dashboard',             title: 'Ocorrências' },
+      checklist:              { page: 'page-checklist',             title: 'Rotinas & Lembretes' },
+      ctrs:                   { page: 'page-ctrs',                  title: 'Relatório de Transmissões' },
+      arquivados:             { page: 'page-arquivados',            title: 'Em Observação — Monitoramento Pós-Reparo' },
+      historico:              { page: 'page-historico',             title: 'Histórico Geral de Registros' },
+      lixeira:                { page: 'page-lixeira',               title: 'Lixeira' },
+      resolvidas:             { page: 'page-resolvidas',            title: 'Dashboard Ocorrências — Resolução & Desempenho (Power BI)' },
+      dashboard_ocorrencias:  { page: 'page-resolvidas',            title: 'Dashboard Ocorrências — Resolução & Desempenho (Power BI)' },
+      dashboard_transmissoes: { page: 'page-dashboard-ocorrencias', title: 'Dashboard Transmissões — Transmissões ao Vivo' },
+      compras_vendas:         { page: 'page-compras-vendas',        title: 'Solicitação de Compras' },
+      orcamento:              { page: 'page-orcamento',             title: 'Orçamento Anual' },
+      equipamentos:           { page: 'page-equipamentos',          title: 'Catálogo de Equipamentos & Ficha de Vida' },
+      ronda:                  { page: 'page-ronda',                 title: 'Relatório Diário — Tecnologia UDI' },
+      config:                 { page: 'page-config',                title: 'Configurações' }
     };
 
     function irPara(name, el) {
@@ -393,9 +354,6 @@
       if (pageEl) pageEl.classList.add('active');
       var titleEl = document.getElementById('page-title');
       if (titleEl) titleEl.textContent = cfg.title;
-      var chipText = (typeof cfg.chip === 'function') ? cfg.chip() : cfg.chip;
-      var pageChipEl = document.getElementById('page-chip');
-      if (pageChipEl) pageChipEl.textContent = chipText;
       if (el) el.classList.add('active');
 
       EventBus.emit('route:changed', { route: name });
@@ -485,13 +443,10 @@
     function aplicarModoPraca(praca) {
       var p = praca || getPracaAtual();
       var isUberlandia = p.indexOf('Uber') !== -1;
-      var nomeEl = document.getElementById('topbar-praca-nome');
-      if (nomeEl) nomeEl.textContent = isUberlandia ? 'Uberlândia' : 'Juiz de Fora';
       var ctrsLabel = document.getElementById('sidebar-label-ctrs');
       if (ctrsLabel) ctrsLabel.textContent = 'Relatório Transmissões';
       if (pageMap && pageMap.ctrs) {
         pageMap.ctrs.title = isUberlandia ? 'Relatório de Transmissões' : 'Relatório de Transmissões (CTRS)';
-        pageMap.ctrs.chip  = isUberlandia ? 'Preencher após cada transmissão / jornal' : 'Preencher após cada jornal';
       }
       var ctrsPageHeader = document.querySelector('#page-ctrs .sec-header h2');
       if (ctrsPageHeader) {
@@ -501,7 +456,7 @@
       if (btnRec) btnRec.style.display = isUberlandia ? 'none' : '';
       var btnRonda = document.getElementById('sidebar-btn-ronda');
       if (btnRonda) btnRonda.style.display = isUberlandia ? '' : 'none';
-      var secCompras = document.getElementById('sidebar-section-compras') || document.getElementById('sidebar-section-recebimento');
+      var secCompras = document.getElementById('sidebar-section-compras');
       if (secCompras) {
         secCompras.style.display = '';
         secCompras.textContent = isUberlandia ? 'Compras & Orçamento' : 'Suprimentos & Compras';

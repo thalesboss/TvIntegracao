@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Regras declarativas de fronteiras arquiteturais do sistema TV Integracao. Enforcadas automaticamente por build.py e GitHub Actions CI.",
+  "layers": {
+    "core": [
+      "00-core.js"
+    ],
+    "services": [
+      "02-db-service.js",
+      "07-media-idb.js"
+    ],
+    "ui-shell": [
+      "01-popups.js",
+      "06-session-navigation.js",
+      "15-notificacoes-toasts.js"
+    ],
+    "features": [
+      "03-ocorrencias-render.js",
+      "04-historico-data.js",
+      "05-resolvidas-powerbi.js",
+      "08-recebimento.js",
+      "09-compras.js",
+      "10-ctrs.js",
+      "10b-checklist.js",
+      "10c-ronda-udi.js",
+      "11-ocorrencias-actions.js",
+      "12-lixeira-arquivados.js",
+      "13-configuracoes.js",
+      "14-historico-ui.js",
+      "16-dashboards-metricas.js",
+      "17-orcamento.js",
+      "17b-equipamentos.js"
+    ],
+    "bootstrap": [
+      "18-init.js"
+    ]
+  },
+  "allowedLayerDeps": {
+    "core": ["core"],
+    "services": ["core", "services"],
+    "ui-shell": ["core", "services", "ui-shell"],
+    "features": ["core", "services", "ui-shell"],
+    "bootstrap": ["core", "services", "ui-shell", "features", "bootstrap"]
+  },
+  "allowedModuleExceptions": {
+    "00-core.js": [
+      "15-notificacoes-toasts.js"
+    ],
+    "01-popups.js": [
+      "11-ocorrencias-actions.js"
+    ],
+    "02-db-service.js": [
+      "03-ocorrencias-render.js",
+      "04-historico-data.js",
+      "05-resolvidas-powerbi.js",
+      "06-session-navigation.js",
+      "13-configuracoes.js",
+      "15-notificacoes-toasts.js",
+      "17b-equipamentos.js"
+    ],
+    "04-historico-data.js": [
+      "03-ocorrencias-render.js"
+    ],
+    "05-resolvidas-powerbi.js": [
+      "03-ocorrencias-render.js",
+      "04-historico-data.js",
+      "12-lixeira-arquivados.js",
+      "14-historico-ui.js",
+      "16-dashboards-metricas.js",
+      "17-orcamento.js",
+      "17b-equipamentos.js"
+    ],
+    "06-session-navigation.js": [
+      "03-ocorrencias-render.js",
+      "05-resolvidas-powerbi.js",
+      "10-ctrs.js",
+      "10b-checklist.js",
+      "10c-ronda-udi.js",
+      "13-configuracoes.js",
+      "14-historico-ui.js",
+      "16-dashboards-metricas.js",
+      "17-orcamento.js",
+      "17b-equipamentos.js"
+    ],
+    "07-media-idb.js": [
+      "01-popups.js",
+      "15-notificacoes-toasts.js"
+    ],
+    "08-recebimento.js": [
+      "03-ocorrencias-render.js",
+      "04-historico-data.js",
+      "05-resolvidas-powerbi.js",
+      "17b-equipamentos.js"
+    ],
+    "09-compras.js": [
+      "03-ocorrencias-render.js",
+      "04-historico-data.js",
+      "05-resolvidas-powerbi.js"
+    ],
+    "10-ctrs.js": [
+      "03-ocorrencias-render.js",
+      "04-historico-data.js",
+      "05-resolvidas-powerbi.js",
+      "16-dashboards-metricas.js",
+      "17b-equipamentos.js"
+    ],
+    "10c-ronda-udi.js": [
+      "03-ocorrencias-render.js",
+      "04-historico-data.js",
+      "05-resolvidas-powerbi.js",
+      "11-ocorrencias-actions.js"
+    ],
+    "11-ocorrencias-actions.js": [
+      "03-ocorrencias-render.js",
+      "05-resolvidas-powerbi.js",
+      "16-dashboards-metricas.js",
+      "17b-equipamentos.js"
+    ],
+    "12-lixeira-arquivados.js": [
+      "03-ocorrencias-render.js",
+      "04-historico-data.js",
+      "05-resolvidas-powerbi.js",
+      "11-ocorrencias-actions.js",
+      "16-dashboards-metricas.js",
+      "17b-equipamentos.js"
+    ],
+    "13-configuracoes.js": [
+      "05-resolvidas-powerbi.js"
+    ],
+    "14-historico-ui.js": [
+      "03-ocorrencias-render.js",
+      "04-historico-data.js",
+      "10-ctrs.js"
+    ],
+    "15-notificacoes-toasts.js": [
+      "03-ocorrencias-render.js"
+    ],
+    "16-dashboards-metricas.js": [
+      "03-ocorrencias-render.js",
+      "04-historico-data.js",
+      "05-resolvidas-powerbi.js",
+      "17b-equipamentos.js"
+    ],
+    "17b-equipamentos.js": [
+      "03-ocorrencias-render.js",
+      "04-historico-data.js",
+      "10-ctrs.js",
+      "11-ocorrencias-actions.js",
+      "12-lixeira-arquivados.js",
+      "16-dashboards-metricas.js"
+    ]
+  },
+  "allowedDuplicateWindowExports": [
+    "_eqTriggeringSelect",
+    "_operadorLoginPendente",
+    "_ultimoEqAdicionado"
+  ]
+}

@@ -103,23 +103,3 @@
   box-shadow: 0 14px 40px -8px rgba(0, 0, 0, 0.15), 0 2px 8px rgba(0, 0, 0, 0.05), inset 0 0 0 1px rgba(0, 0, 0, 0.06);
   user-select: none;
 }
-.beta-capsule,
-.apple-beta-capsule {
-  position: absolute;
-  top: -7px;
-  right: -6px;
-  background: rgba(28, 28, 30, 0.94);
-  color: #FFFFFF;
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  padding: 1px 5px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
-  line-height: 1.2;
-  pointer-events: none;
-  user-select: none;
-  z-index: 2;
-  text-transform: uppercase;
-}

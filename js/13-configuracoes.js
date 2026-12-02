@@ -864,11 +864,6 @@
     }
     window.atualizarUIStatusBancoConfig = atualizarUIStatusBancoConfig;
 
-    function aplicarTemaSistema() {
-      document.documentElement.removeAttribute('data-theme');
-    }
-    window.aplicarTemaSistema = aplicarTemaSistema;
-
     function carregarConfiguracoesSalvas() {
       document.documentElement.removeAttribute('data-theme');
       var prefs = Storage.getJSON(KEYS.CONFIG_PREFS, null);
