@@ -226,7 +226,9 @@
           if (!a || typeof a !== 'object') return a;
           var copy = Object.assign({}, a);
           delete copy.fileObj;
-          if (copy.dataUrl && String(copy.dataUrl).length > 8192) {
+          delete copy._uploading;
+          delete copy._uploadPromise;
+          if (copy.dataUrl && (String(copy.dataUrl).indexOf('blob:') === 0 || String(copy.dataUrl).length > 8192)) {
             delete copy.dataUrl;
           }
           return copy;
@@ -519,12 +521,21 @@
     if (!oc || oc.status !== 'aberta') return false;
     if (Array.isArray(oc.tags) && oc.tags.indexOf('Atrasada') !== -1) return true;
     if (oc.prazo) {
-      var parts = String(oc.prazo).split(':');
+      var parts = String(oc.prazo).trim().split(':');
       if (parts.length === 2) {
-        var now = new Date();
-        var pTime = new Date();
-        pTime.setHours(parseInt(parts[0], 10), parseInt(parts[1], 10), 0, 0);
-        if (now > pTime) return true;
+        var hh = parseInt(parts[0], 10);
+        var mm = parseInt(parts[1], 10);
+        if (!isNaN(hh) && !isNaN(mm) && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+          var now = new Date();
+          var base = parseDataSegura(oc.criado || oc.dataCriacao);
+          var pTime = base ? new Date(base.getTime()) : new Date(now.getTime());
+          pTime.setHours(hh, mm, 0, 0);
+          /* Se o prazo (HH:mm) for anterior ao horário de criação no mesmo dia (ex.: turno noturno 23h -> 01h), vence no dia seguinte */
+          if (base && pTime.getTime() < base.getTime()) {
+            pTime.setDate(pTime.getDate() + 1);
+          }
+          if (now.getTime() > pTime.getTime()) return true;
+        }
       }
     }
     return false;

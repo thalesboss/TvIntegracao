@@ -168,6 +168,28 @@
       mostrarToast(payload.titulo, payload.mensagem, payload.tipo);
     });
 
+    function tocarSomNotificacao() {
+      if (isNotificacoesMutadas()) return;
+      try {
+        var AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        var ctx = new AudioCtx();
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.09);
+        gain.gain.setValueAtTime(0.06, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.19);
+        setTimeout(function () { try { ctx.close(); } catch (eClose) {} }, 250);
+      } catch (e) {}
+    }
+    window.tocarSomNotificacao = tocarSomNotificacao;
+
     function adicionarNotificacao(titulo, mensagem, tipo, exibirToast, chaveAutomatica) {
       if (chaveAutomatica && Array.isArray(Store.notificacoesDispensadas) && Store.notificacoesDispensadas.includes(chaveAutomatica)) {
         return;

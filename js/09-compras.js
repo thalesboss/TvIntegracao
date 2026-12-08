@@ -203,9 +203,9 @@
         };
         if (a.url) obj.url = a.url;
         if (a.storagePath) obj.storagePath = a.storagePath;
-        if (!a.url && a.dataUrl) obj.dataUrl = a.dataUrl;
+        if (!a.url && a.dataUrl && String(a.dataUrl).indexOf('blob:') !== 0) obj.dataUrl = a.dataUrl;
         return obj;
-      }).filter(function (a) { return !!(a.url || a.dataUrl); });
+      }).filter(function (a) { return !!(a.url || a.dataUrl || a.id); });
 
       var titulo = 'Requisição de Compra — ' + praca + ' (' + carater + ')';
       var descCompleta = 'Justificativa: ' + motivo + '\n' +

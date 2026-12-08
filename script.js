@@ -226,7 +226,9 @@
           if (!a || typeof a !== 'object') return a;
           var copy = Object.assign({}, a);
           delete copy.fileObj;
-          if (copy.dataUrl && String(copy.dataUrl).length > 8192) {
+          delete copy._uploading;
+          delete copy._uploadPromise;
+          if (copy.dataUrl && (String(copy.dataUrl).indexOf('blob:') === 0 || String(copy.dataUrl).length > 8192)) {
             delete copy.dataUrl;
           }
           return copy;
@@ -519,12 +521,21 @@
     if (!oc || oc.status !== 'aberta') return false;
     if (Array.isArray(oc.tags) && oc.tags.indexOf('Atrasada') !== -1) return true;
     if (oc.prazo) {
-      var parts = String(oc.prazo).split(':');
+      var parts = String(oc.prazo).trim().split(':');
       if (parts.length === 2) {
-        var now = new Date();
-        var pTime = new Date();
-        pTime.setHours(parseInt(parts[0], 10), parseInt(parts[1], 10), 0, 0);
-        if (now > pTime) return true;
+        var hh = parseInt(parts[0], 10);
+        var mm = parseInt(parts[1], 10);
+        if (!isNaN(hh) && !isNaN(mm) && hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+          var now = new Date();
+          var base = parseDataSegura(oc.criado || oc.dataCriacao);
+          var pTime = base ? new Date(base.getTime()) : new Date(now.getTime());
+          pTime.setHours(hh, mm, 0, 0);
+          /* Se o prazo (HH:mm) for anterior ao horário de criação no mesmo dia (ex.: turno noturno 23h -> 01h), vence no dia seguinte */
+          if (base && pTime.getTime() < base.getTime()) {
+            pTime.setDate(pTime.getDate() + 1);
+          }
+          if (now.getTime() > pTime.getTime()) return true;
+        }
       }
     }
     return false;
@@ -1336,34 +1347,37 @@
         return this.request('/rest/v1/' + table + qs, opts);
       },
 
-      upsert: function (table, payload, preferExtra) {
+      upsert: function (table, payload, preferExtra, opts) {
         var prefer = preferExtra || 'resolution=merge-duplicates';
-        return this.request('/rest/v1/' + table, {
+        var extra = Object.assign({}, opts || {}, {
           method: 'POST',
           prefer: prefer,
           body: payload,
           parseJson: prefer.indexOf('return=representation') !== -1
         });
+        return this.request('/rest/v1/' + table, extra);
       },
 
-      patch: function (table, filterQuery, payload, preferExtra) {
+      patch: function (table, filterQuery, payload, preferExtra, opts) {
         var qs = filterQuery ? ('?' + filterQuery.replace(/^\?/, '')) : '';
         var prefer = preferExtra || '';
-        return this.request('/rest/v1/' + table + qs, {
+        var extra = Object.assign({}, opts || {}, {
           method: 'PATCH',
           prefer: prefer,
           body: payload,
           parseJson: prefer.indexOf('return=representation') !== -1
         });
+        return this.request('/rest/v1/' + table + qs, extra);
       },
 
-      remove: function (table, filterQuery) {
+      remove: function (table, filterQuery, opts) {
         var qs = filterQuery ? ('?' + filterQuery.replace(/^\?/, '')) : '';
-        return this.request('/rest/v1/' + table + qs, {
+        var extra = Object.assign({}, opts || {}, {
           method: 'DELETE',
           prefer: 'return=minimal',
           parseJson: false
         });
+        return this.request('/rest/v1/' + table + qs, extra);
       },
 
       rpc: function (fnName, params, opts) {
@@ -1387,7 +1401,9 @@
             if (!anx) return null;
             var a = Object.assign({}, anx);
             delete a.fileObj;
-            if ((a.url && a.url.indexOf('http') === 0) || a.storagePath) {
+            delete a._uploading;
+            delete a._uploadPromise;
+            if ((a.url && a.url.indexOf('http') === 0) || a.storagePath || (a.dataUrl && String(a.dataUrl).indexOf('blob:') === 0)) {
               delete a.dataUrl;
             }
             return a;
@@ -1442,7 +1458,9 @@
       saveFotoPerfil: function (url) {
         var safe = Security.sanitizeCssBgUrl(url);
         if (!safe) throw new Error('Formato de imagem inválido.');
-        localStorage.setItem(KEYS.USER_PHOTO, safe);
+        if (!Storage.setText(KEYS.USER_PHOTO, safe)) {
+          throw new Error('Espaço insuficiente no armazenamento local para salvar a foto.');
+        }
       },
       removeFotoPerfil: function () { Storage.remove(KEYS.USER_PHOTO); },
 
@@ -1834,7 +1852,9 @@
           var localStatusAvancado = ((l.status === 'resolvida' || l.status === 'arquivada') && r.status === 'aberta');
           var editLocalRecente = (l.ultimaEdicaoEm && (!r.ultimaEdicaoEm || l.ultimaEdicaoEm > r.ultimaEdicaoEm));
           if (localStatusAvancado || editLocalRecente) {
-            mapa[l.id] = Object.assign({}, r, l);
+            var merged = Object.assign({}, r, l);
+            mapa[l.id] = merged;
+            DBService.upsertOcorrenciaRemota(merged, false);
           }
         }
       });
@@ -1906,6 +1926,61 @@
     window.getAbertas = getAbertas;
     window.getArquivadas = getArquivadas;
     window.getResolvidas = getResolvidas;
+
+    /* Atualiza automaticamente ocorrências e histórico quando um upload em segundo plano conclui após o salvamento */
+    function patchAnexoListByMedia(arr, info) {
+      if (!Array.isArray(arr)) return false;
+      var changed = false;
+      arr.forEach(function (a) {
+        if (a && a.id === info.id && (!a.url || a.url !== info.url)) {
+          a.url = info.url;
+          if (info.storagePath) a.storagePath = info.storagePath;
+          if (info.bucket) a.bucket = info.bucket;
+          delete a.dataUrl;
+          delete a._uploading;
+          delete a._uploadPromise;
+          changed = true;
+        }
+      });
+      return changed;
+    }
+
+    EventBus.on('media:uploaded', function (info) {
+      if (!info || !info.id || !info.url) return;
+      var ocAtualizadas = false;
+      (Store.ocorrencias || []).forEach(function (oc) {
+        if (!oc) return;
+        var hit = patchAnexoListByMedia(oc.anexos, info);
+        if (oc.resolucao && patchAnexoListByMedia(oc.resolucao.anexos, info)) hit = true;
+        if (hit) {
+          ocAtualizadas = true;
+          DBService.upsertOcorrenciaRemota(oc, false);
+        }
+      });
+      if (ocAtualizadas) {
+        Storage.setJSON(KEYS.OCORRENCIAS_CACHE, Storage.stripHeavyMediaForCache(Store.ocorrencias));
+      }
+
+      var histAtualizado = false;
+      (Store.historicoSeedData || []).forEach(function (h) {
+        if (!h) return;
+        var hit = patchAnexoListByMedia(h.anexos, info);
+        if (h.resolucao && patchAnexoListByMedia(h.resolucao.anexos, info)) hit = true;
+        if (h.dadosRecebimento && patchAnexoListByMedia(h.dadosRecebimento.anexos, info)) {
+          hit = true;
+          if (typeof h.descResolucao === 'string' && h.descResolucao.indexOf('<!--REC_JSON:') !== -1) {
+            h.descResolucao = h.descResolucao.replace(/<!--REC_JSON:[^>]+-->/g, Markers.encode('REC', h.dadosRecebimento));
+          }
+        }
+        if (hit) {
+          histAtualizado = true;
+          DBService.pushHistoricoItem(h);
+        }
+      });
+      if (histAtualizado) {
+        Storage.setJSON(KEYS.HISTORICO_CACHE, Storage.stripHeavyMediaForCache(Store.historicoSeedData));
+      }
+    });
   });
 })(window, document, window.TVApp);
 (function (window, document, TVApp) {
@@ -2698,7 +2773,7 @@
       var pracaSig = (typeof window.getPracaAtual === 'function') ? window.getPracaAtual() : 'JF';
       var ocSig = (Store.ocorrencias || []).filter(function (o) {
         return typeof window.pertenceAPracaAtiva !== 'function' || window.pertenceAPracaAtiva(o);
-      }).map(function (o) { return (o.id || '') + '_' + (o.status || '') + '_' + (o.prio || ''); }).join('|');
+      }).map(function (o) { return (o.id || '') + '_' + (o.status || '') + '_' + (o.prio || '') + '_' + (o.ultimaEdicaoEm || '') + '_' + (o.titulo || ''); }).join('|');
       var lixSig = (Store.lixeiraData || []).map(function (i) { return (i.id || '') + '_' + (i.expiraEm || ''); }).join('|');
       var notifSig = (Store.notificacoesStore || []).map(function (n) { return (n.id || '') + '_' + (n.lida ? 1 : 0); }).join('|');
       var histCount = window.getHistoricoCompleto().length;
@@ -3046,19 +3121,26 @@
       upTurno.setAttribute('title', prefixo + turnoAtivoSessao.codigo + ' (' + turnoAtivoSessao.horario + ')');
     }
 
+    var _sessaoIniciadaMs = Date.now();
+
     function salvarTurnoSessaoAtual() {
       var tObj = TURNOS_OFICIAIS_TV.find(function (x) { return x.id === turnoSelecionadoEntradaId; }) || sugerirTurnoPorEscala(escalaTurnoEntradaAtiva);
       if (!tObj) return;
       var entradaFlex = tObj.flexivel ? (horaEntradaFlexPorTurno[tObj.id] || tObj.inicioPadrao) : '';
       var horarioFinal = tObj.flexivel ? calcularFaixaHorarioFlexivel(tObj, entradaFlex) : tObj.horario;
+      var inicioAnterior = (turnoAtivoSessao && turnoAtivoSessao.dateKey === getDateKeyHoje() && Number(turnoAtivoSessao.iniciadoEm) > 0)
+        ? Number(turnoAtivoSessao.iniciadoEm)
+        : Date.now();
       turnoAtivoSessao = {
         dateKey: getDateKeyHoje(),
         id: tObj.id,
         escala: tObj.escala,
         codigo: tObj.codigo,
         horario: horarioFinal,
-        entradaFlex: entradaFlex
+        entradaFlex: entradaFlex,
+        iniciadoEm: inicioAnterior
       };
+      _sessaoIniciadaMs = inicioAnterior;
       Storage.setJSON(KEYS.TURNO_ATIVO, turnoAtivoSessao);
       atualizarUITurnoAtivo();
     }
@@ -3066,9 +3148,22 @@
 
     function limparTurnoSessaoAtual() {
       turnoAtivoSessao = null;
+      _sessaoIniciadaMs = Date.now();
       Storage.remove(KEYS.TURNO_ATIVO);
       atualizarUITurnoAtivo();
     }
+
+    function getTempoLogadoStr() {
+      var baseMs = (turnoAtivoSessao && Number(turnoAtivoSessao.iniciadoEm) > 0)
+        ? Number(turnoAtivoSessao.iniciadoEm)
+        : _sessaoIniciadaMs;
+      var diffMin = Math.max(1, Math.floor((Date.now() - baseMs) / 60000));
+      if (diffMin < 60) return diffMin + ' min';
+      var horas = Math.floor(diffMin / 60);
+      var mins = diffMin % 60;
+      return horas + 'h' + (mins > 0 ? (' ' + mins + 'min') : '');
+    }
+    window.getTempoLogadoStr = getTempoLogadoStr;
 
     function obterLabelTurnoAtivoCurto() {
       if (!turnoAtivoSessao) return '';
@@ -3512,14 +3607,30 @@
       });
     }
 
-    function salvarMidiaIDB(id, dataUrl, meta) {
+    function salvarMidiaIDB(id, dataOrBlob, meta) {
       return openMediaDB().then(function (db) {
         if (!db) return false;
         return new Promise(function (resolve) {
           try {
             var tx = db.transaction(IDB_STORE, 'readwrite');
             var store = tx.objectStore(IDB_STORE);
-            store.put({ id: id, data: dataUrl, meta: meta || {}, timestamp: Date.now() });
+            store.put({ id: id, data: dataOrBlob, meta: meta || {}, timestamp: Date.now() });
+            tx.oncomplete = function () { resolve(true); };
+            tx.onerror = function () { resolve(false); };
+          } catch (e) { resolve(false); }
+        });
+      });
+    }
+
+    function removerMidiaIDB(id) {
+      if (!id) return Promise.resolve(false);
+      return openMediaDB().then(function (db) {
+        if (!db) return false;
+        return new Promise(function (resolve) {
+          try {
+            var tx = db.transaction(IDB_STORE, 'readwrite');
+            var store = tx.objectStore(IDB_STORE);
+            store.delete(id);
             tx.oncomplete = function () { resolve(true); };
             tx.onerror = function () { resolve(false); };
           } catch (e) { resolve(false); }
@@ -3536,7 +3647,19 @@
             var tx = db.transaction(IDB_STORE, 'readonly');
             var store = tx.objectStore(IDB_STORE);
             var req = store.get(id);
-            req.onsuccess = function () { resolve(req.result ? req.result.data : null); };
+            req.onsuccess = function () {
+              var raw = req.result ? req.result.data : null;
+              if (!raw) { resolve(null); return; }
+              if (typeof Blob !== 'undefined' && raw instanceof Blob) {
+                try { resolve(URL.createObjectURL(raw)); return; } catch (eBlob) { resolve(null); return; }
+              }
+              if (typeof raw === 'string' && raw.indexOf('blob:') === 0) {
+                /* URL blob: de sessão anterior já expirou no navegador */
+                resolve(null);
+                return;
+              }
+              resolve(raw);
+            };
             req.onerror = function () { resolve(null); };
           } catch (e) { resolve(null); }
         });
@@ -3623,28 +3746,49 @@
         var mediaId = 'med_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
         comprimirImagemSeNecessario(file, function (dataUrl, blobOuFile) {
           var finalFile = blobOuFile || file;
+          var isBlobPreview = typeof dataUrl === 'string' && dataUrl.indexOf('blob:') === 0;
           var mediaObj = {
             id: mediaId,
             name: file.name,
             type: (finalFile && finalFile.type) ? finalFile.type : (file.type || 'image/jpeg'),
             size: (finalFile && finalFile.size) ? finalFile.size : file.size,
             dataUrl: dataUrl,
-            fileObj: finalFile
+            fileObj: finalFile,
+            _uploading: false
           };
           Store.uploadedFilesStore[containerId].push(mediaObj);
-          salvarMidiaIDB(mediaId, dataUrl, { name: file.name, type: mediaObj.type, size: mediaObj.size });
-          /* Envia em segundo plano para o Supabase Storage (se bucket ativo), liberando o banco de Base64 */
+          /* Para vídeos (preview blob:), persiste o Blob binário no IndexedDB em vez da URL efêmera */
+          var payloadIDB = (isBlobPreview && typeof Blob !== 'undefined' && finalFile instanceof Blob) ? finalFile : dataUrl;
+          salvarMidiaIDB(mediaId, payloadIDB, { name: file.name, type: mediaObj.type, size: mediaObj.size });
+          /* Envia em segundo plano para o Supabase Storage e propaga URL definitiva via EventBus mesmo se salvo antes */
           if (window.DBService && typeof window.DBService.uploadMedia === 'function') {
             var pracaSlug = (app.Session && typeof app.Session.getPracaAtual === 'function' && app.Session.getPracaAtual().indexOf('Uber') !== -1) ? 'udi' : 'jf';
             var dt = new Date();
             var pasta = pracaSlug + '/' + dt.getFullYear() + '-' + (dt.getMonth() + 1 < 10 ? '0' : '') + (dt.getMonth() + 1);
-            window.DBService.uploadMedia(finalFile, pasta, file.name).then(function (upRes) {
+            mediaObj._uploading = true;
+            mediaObj._uploadPromise = window.DBService.uploadMedia(finalFile, pasta, file.name).then(function (upRes) {
+              mediaObj._uploading = false;
               if (upRes && upRes.ok && upRes.url) {
                 mediaObj.url = upRes.url;
                 mediaObj.storagePath = upRes.storagePath;
                 mediaObj.bucket = upRes.bucket;
+                if (app && app.EventBus && typeof app.EventBus.emit === 'function') {
+                  app.EventBus.emit('media:uploaded', {
+                    id: mediaObj.id,
+                    url: upRes.url,
+                    storagePath: upRes.storagePath,
+                    bucket: upRes.bucket
+                  });
+                }
+                if (Store.uploadedFilesStore[containerId] && Store.uploadedFilesStore[containerId].indexOf(mediaObj) !== -1) {
+                  renderPreviewsForContainer(containerId);
+                }
               }
-            }).catch(function () {});
+              return upRes;
+            }).catch(function () {
+              mediaObj._uploading = false;
+              return { ok: false };
+            });
           }
           pending--;
           if (pending === 0) {
@@ -3662,7 +3806,13 @@
         event.preventDefault();
       }
       if (Store.uploadedFilesStore[containerId] && Store.uploadedFilesStore[containerId][index] !== undefined) {
-        Store.uploadedFilesStore[containerId].splice(index, 1);
+        var removed = Store.uploadedFilesStore[containerId].splice(index, 1)[0];
+        if (removed) {
+          if (removed.dataUrl && String(removed.dataUrl).indexOf('blob:') === 0 && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            try { URL.revokeObjectURL(removed.dataUrl); } catch (eRev) {}
+          }
+          if (removed.id) removerMidiaIDB(removed.id);
+        }
         renderPreviewsForContainer(containerId);
       }
     }
@@ -4013,9 +4163,9 @@
         };
         if (a.url) obj.url = a.url;
         if (a.storagePath) obj.storagePath = a.storagePath;
-        if (!a.url && a.dataUrl) obj.dataUrl = a.dataUrl;
+        if (!a.url && a.dataUrl && String(a.dataUrl).indexOf('blob:') !== 0) obj.dataUrl = a.dataUrl;
         return obj;
-      }).filter(function (a) { return !!(a.url || a.dataUrl); });
+      }).filter(function (a) { return !!(a.url || a.dataUrl || a.id); });
 
       var pracaRec = (typeof window.getPracaAtual === 'function') ? window.getPracaAtual() : 'Juiz de Fora';
       var dadosRecebimento = {
@@ -4274,9 +4424,9 @@
         };
         if (a.url) obj.url = a.url;
         if (a.storagePath) obj.storagePath = a.storagePath;
-        if (!a.url && a.dataUrl) obj.dataUrl = a.dataUrl;
+        if (!a.url && a.dataUrl && String(a.dataUrl).indexOf('blob:') !== 0) obj.dataUrl = a.dataUrl;
         return obj;
-      }).filter(function (a) { return !!(a.url || a.dataUrl); });
+      }).filter(function (a) { return !!(a.url || a.dataUrl || a.id); });
 
       var titulo = 'Requisição de Compra — ' + praca + ' (' + carater + ')';
       var descCompleta = 'Justificativa: ' + motivo + '\n' +
@@ -5347,10 +5497,31 @@
             senderEmail: Session.getUserEmail(),
             sessionToken: (Session && typeof Session.getAccessToken === 'function') ? Session.getAccessToken() : ''
           })
+        }).then(function(res) {
+          if (!res.ok) {
+            throw new Error('HTTP ' + res.status);
+          }
+          return res.text().then(function(txt) {
+            if (!txt) return;
+            try {
+              var j = JSON.parse(txt);
+              if (j && j.ok === false) {
+                throw new Error(j.error || j.message || 'Falha no relay de e-mail');
+              }
+            } catch (eParse) {
+              if (eParse && eParse.message && eParse.name !== 'SyntaxError') throw eParse;
+            }
+          });
         }).catch(function(err) {
+          window._ultimoDisparoRelayCTRS = 0;
           console.warn('Aviso no disparo de e-mail CTRS:', err);
+          if (app && typeof app.notify === 'function') {
+            app.notify('E-mail CTRS Não Enviado', 'O relatório foi salvo no histórico e copiado, mas o envio automático por e-mail falhou (' + (err && err.message ? err.message : 'rede') + ').', 'warning');
+          }
         });
-      } catch (e) {}
+      } catch (e) {
+        window._ultimoDisparoRelayCTRS = 0;
+      }
     }
     var tipoUp = (tipo || 'INTEGRAÇÃO NOTÍCIA').trim().toUpperCase();
     var chaveJornal = 'INTEGRAÇÃO NOTÍCIA';
@@ -8177,9 +8348,11 @@
           if (h.id === idParaSalvar || h.id === targetId || h.id === ('h_oc_' + cleanOcId) || h.ocId === cleanOcId) return false;
           return true;
         });
-        if (typeof window.save === 'function') window.save(Store.ocorrencias);
-        if (typeof window.saveHistorico === 'function') window.saveHistorico(Store.historicoSeedData);
-        app.requestRender(false);
+        if (app.Storage && app.KEYS) {
+          app.Storage.setJSON(app.KEYS.OCORRENCIAS_CACHE, app.Storage.stripHeavyMediaForCache(Store.ocorrencias));
+          app.Storage.setJSON(app.KEYS.HISTORICO_CACHE, app.Storage.stripHeavyMediaForCache(Store.historicoSeedData));
+        }
+        app.requestRender(true);
         if (typeof window.mostrarToast === 'function') {
           window.mostrarToast('Movida para a Lixeira', '"' + titulo + '" ficará disponível na Lixeira por 7 dias.', 'info');
         }
@@ -9149,7 +9322,7 @@
       exibirMsgLogin(msgEl, 'Enviando código de verificação para <strong>' + escapeHTML(email) + '</strong>...', 'info');
       _ultimoEnvioCodigoRec = agora;
       try {
-        await fetch(relayUrl, {
+        var resMail = await fetch(relayUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
@@ -9159,11 +9332,27 @@
             sessionToken: (Session && typeof Session.getAccessToken === 'function') ? Session.getAccessToken() : ''
           })
         });
+        if (!resMail.ok) {
+          throw new Error('HTTP ' + resMail.status);
+        }
+        var respTxt = '';
+        try { respTxt = await resMail.text(); } catch (eTxt) {}
+        if (respTxt) {
+          try {
+            var respJson = JSON.parse(respTxt);
+            if (respJson && respJson.ok === false) {
+              throw new Error(respJson.error || respJson.message || 'Falha no envio do código');
+            }
+          } catch (eJson) {
+            if (eJson && eJson.name !== 'SyntaxError') throw eJson;
+          }
+        }
         exibirMsgLogin(msgEl, '📩 Código enviado! Confira sua caixa de entrada (ou spam) em <strong>' + escapeHTML(email) + '</strong>.', 'ok');
         var codEl = document.getElementById('ident-rec-codigo');
         if (codEl) { codEl.value = ''; setTimeout(function () { codEl.focus(); }, 100); }
       } catch (err) {
-        exibirMsgLogin(msgEl, 'Não foi possível contactar o servidor de e-mail. Tente novamente.', 'erro');
+        _ultimoEnvioCodigoRec = 0;
+        exibirMsgLogin(msgEl, 'Não foi possível enviar o código por e-mail (' + escapeHTML((err && err.message) || 'erro de rede') + '). Tente novamente.', 'erro');
       }
     }
     window.solicitarRecuperacaoSenha = solicitarRecuperacaoSenha;
@@ -9277,16 +9466,25 @@
             );
           }
           if (!resOp.ok) {
-            window.DBService.setCredentials('', '');
-            var boxChaveErr = document.getElementById('ident-box-chave-estacao');
-            if (boxChaveErr) boxChaveErr.style.display = 'block';
-            var inChaveErr = document.getElementById('ident-chave-estacao-input');
-            exibirMsgLogin(
-              msgEl,
-              '🔑 As credenciais salvas nesta estação expiraram ou são inválidas (HTTP ' + Number(resOp.status || 0) + '). Digite a <strong>Chave de Acesso da Estação</strong> acima e clique em Continuar.',
-              'erro'
-            );
-            if (inChaveErr) inChaveErr.focus();
+            var isAuthCredError = (resOp.status === 401 || resOp.status === 403);
+            if (isAuthCredError) {
+              window.DBService.setCredentials('', '');
+              var boxChaveErr = document.getElementById('ident-box-chave-estacao');
+              if (boxChaveErr) boxChaveErr.style.display = 'block';
+              var inChaveErr = document.getElementById('ident-chave-estacao-input');
+              exibirMsgLogin(
+                msgEl,
+                '🔑 As credenciais salvas nesta estação expiraram ou são inválidas (HTTP ' + Number(resOp.status || 0) + '). Digite a <strong>Chave de Acesso da Estação</strong> acima e clique em Continuar.',
+                'erro'
+              );
+              if (inChaveErr) inChaveErr.focus();
+            } else {
+              exibirMsgLogin(
+                msgEl,
+                '⚠️ O servidor do banco respondeu com erro temporário (HTTP ' + Number(resOp.status || 0) + '). Aguarde alguns segundos e clique em Continuar novamente.',
+                'erro'
+              );
+            }
             if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
             return;
           }
@@ -9342,16 +9540,11 @@
           }
           return;
         } catch (errFetch) {
-          window.DBService.setCredentials('', '');
-          var boxChaveNet = document.getElementById('ident-box-chave-estacao');
-          if (boxChaveNet) boxChaveNet.style.display = 'block';
-          var inChaveNet = document.getElementById('ident-chave-estacao-input');
           exibirMsgLogin(
             msgEl,
-            '🔑 Falha de conexão com as credenciais salvas (' + escapeHTML(errFetch.message || 'erro de rede') + '). Confira sua internet ou digite a <strong>Chave de Acesso da Estação</strong> acima e clique em Continuar.',
+            '⚠️ Falha temporária de conexão com o banco (' + escapeHTML((errFetch && errFetch.message) || 'erro de rede') + '). Confira sua internet e tente novamente.',
             'erro'
           );
-          if (inChaveNet) inChaveNet.focus();
           if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
           return;
         }
@@ -9413,8 +9606,8 @@
           return;
         }
         if (btn) { btn.disabled = true; btn.textContent = 'Salvando senha...'; }
-        var novoHash = await hashSenhaSHA256(sNova, opAtivo.email || email);
         try {
+          var novoHash = await hashSenhaSHA256(sNova, opAtivo.email || email);
           /* Prioriza RPC segura SECURITY DEFINER; mantém fallback PATCH apenas caso o banco ainda não tenha a RPC */
           var resRpcSet = await window.DBService.rpc(
             'definir_senha_primeiro_acesso',
@@ -9439,7 +9632,7 @@
           }
           opAtivo.possui_senha = true;
         } catch (errP) {
-          exibirMsgLogin(msgEl, 'Erro de rede ao salvar senha: ' + escapeHTML(errP.message || 'falha de conexão'), 'erro');
+          exibirMsgLogin(msgEl, 'Erro ao salvar senha: ' + escapeHTML((errP && errP.message) || 'falha de conexão'), 'erro');
           if (btn) { btn.disabled = false; btn.textContent = 'Salvar Senha e Entrar'; }
           return;
         }
@@ -9449,69 +9642,77 @@
           exibirMsgLogin(msgEl, 'Por favor, digite sua <strong>senha pessoal</strong>.', 'erro');
           return;
         }
+        if (btn) { btn.disabled = true; btn.textContent = 'Validando senha...'; }
         var senhaValida = false;
         var usarFallbackHashLocal = !opAtivo._usouViewSegura;
-        if (opAtivo._usouViewSegura) {
-          var hashPbkdf2Rpc = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
-          var resRpc = await window.DBService.rpc(
-            'autenticar_operador',
-            { p_email: opAtivo.email || email, p_senha_hash: hashPbkdf2Rpc },
-            reqOpts
-          );
-          if (resRpc.status === 404) {
-            usarFallbackHashLocal = true;
-            var resOpLegacy = await window.DBService.select(
-              'operadores',
-              'id=eq.' + encodeURIComponent(opAtivo.id) + '&select=senha_hash&limit=1',
+        try {
+          if (opAtivo._usouViewSegura) {
+            var hashPbkdf2Rpc = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
+            var resRpc = await window.DBService.rpc(
+              'autenticar_operador',
+              { p_email: opAtivo.email || email, p_senha_hash: hashPbkdf2Rpc },
               reqOpts
             );
-            if (resOpLegacy.ok && Array.isArray(resOpLegacy.data) && resOpLegacy.data[0]) {
-              opAtivo.senha_hash = resOpLegacy.data[0].senha_hash;
-            }
-          } else if (resRpc.ok) {
-            var rowsRpc = resRpc.data;
-            if (Array.isArray(rowsRpc) && rowsRpc[0] && rowsRpc[0].autenticado === true) {
-              senhaValida = true;
-            } else {
-              var hashLegadoRpc = await hashSenhaSHA256(sDigitada);
-              var resRpcLeg = await window.DBService.rpc(
-                'autenticar_operador',
-                { p_email: opAtivo.email || email, p_senha_hash: hashLegadoRpc },
+            if (resRpc.status === 404) {
+              usarFallbackHashLocal = true;
+              var resOpLegacy = await window.DBService.select(
+                'operadores',
+                'id=eq.' + encodeURIComponent(opAtivo.id) + '&select=senha_hash&limit=1',
                 reqOpts
               );
-              if (resRpcLeg.ok && Array.isArray(resRpcLeg.data) && resRpcLeg.data[0] && resRpcLeg.data[0].autenticado === true) {
+              if (resOpLegacy.ok && Array.isArray(resOpLegacy.data) && resOpLegacy.data[0]) {
+                opAtivo.senha_hash = resOpLegacy.data[0].senha_hash;
+              }
+            } else if (resRpc.ok) {
+              var rowsRpc = resRpc.data;
+              if (Array.isArray(rowsRpc) && rowsRpc[0] && rowsRpc[0].autenticado === true) {
                 senhaValida = true;
-                window.DBService.rpc(
-                  'atualizar_hash_legado_operador',
-                  { p_email: opAtivo.email || email, p_hash_antigo: hashLegadoRpc, p_hash_novo: hashPbkdf2Rpc },
+              } else {
+                var hashLegadoRpc = await hashSenhaSHA256(sDigitada);
+                var resRpcLeg = await window.DBService.rpc(
+                  'autenticar_operador',
+                  { p_email: opAtivo.email || email, p_senha_hash: hashLegadoRpc },
                   reqOpts
-                ).catch(function () {});
+                );
+                if (resRpcLeg.ok && Array.isArray(resRpcLeg.data) && resRpcLeg.data[0] && resRpcLeg.data[0].autenticado === true) {
+                  senhaValida = true;
+                  window.DBService.rpc(
+                    'atualizar_hash_legado_operador',
+                    { p_email: opAtivo.email || email, p_hash_antigo: hashLegadoRpc, p_hash_novo: hashPbkdf2Rpc },
+                    reqOpts
+                  ).catch(function () {});
+                }
               }
             }
           }
-        }
-        if (usarFallbackHashLocal) {
-          var hashArmazenado = String(opAtivo.senha_hash || '');
-          if (hashArmazenado.indexOf('pbkdf2v2$') === 0) {
-            var hashPbkdf2 = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
-            senhaValida = (hashPbkdf2 === hashArmazenado);
-          } else if (hashArmazenado) {
-            var hashLegado = await hashSenhaSHA256(sDigitada);
-            senhaValida = (hashLegado === hashArmazenado);
-            if (senhaValida) {
-              try {
-                var hashUpgrade = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
-                window.DBService.rpc(
-                  'atualizar_hash_legado_operador',
-                  { p_email: opAtivo.email || email, p_hash_antigo: hashLegado, p_hash_novo: hashUpgrade },
-                  reqOpts
-                ).catch(function () {});
-              } catch (eUpg) {}
+          if (usarFallbackHashLocal) {
+            var hashArmazenado = String(opAtivo.senha_hash || '');
+            if (hashArmazenado.indexOf('pbkdf2v2$') === 0) {
+              var hashPbkdf2 = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
+              senhaValida = (hashPbkdf2 === hashArmazenado);
+            } else if (hashArmazenado) {
+              var hashLegado = await hashSenhaSHA256(sDigitada);
+              senhaValida = (hashLegado === hashArmazenado);
+              if (senhaValida) {
+                try {
+                  var hashUpgrade = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
+                  window.DBService.rpc(
+                    'atualizar_hash_legado_operador',
+                    { p_email: opAtivo.email || email, p_hash_antigo: hashLegado, p_hash_novo: hashUpgrade },
+                    reqOpts
+                  ).catch(function () {});
+                } catch (eUpg) {}
+              }
             }
           }
+        } catch (errAuth) {
+          exibirMsgLogin(msgEl, 'Erro ao validar senha: ' + escapeHTML((errAuth && errAuth.message) || 'falha de conexão'), 'erro');
+          if (btn) { btn.disabled = false; btn.textContent = 'Entrar no Sistema'; }
+          return;
         }
         if (!senhaValida) {
           exibirMsgLogin(msgEl, '❌ <strong>Senha incorreta.</strong> Tente novamente.', 'erro');
+          if (btn) { btn.disabled = false; btn.textContent = 'Entrar no Sistema'; }
           var inAtErr = document.getElementById('ident-senha-atual');
           if (inAtErr) { inAtErr.focus(); inAtErr.select(); }
           return;
@@ -10375,8 +10576,8 @@
       arr.forEach(function(a) {
         if (!a) return;
         var src = a.url || a.dataUrl || (typeof a === 'string' ? a : '');
-        if (!src) return;
-        var k = (a.name || '') + '|' + src.slice(0, 80) + '|' + src.length;
+        if (!src && !a.id) return;
+        var k = a.id ? ('id:' + a.id) : ((a.name || '') + '|' + src.slice(0, 80) + '|' + src.length);
         if (!vistosAnx[k]) {
           vistosAnx[k] = true;
           listaAnexos.push(a);
@@ -10421,8 +10622,17 @@
       var fType = (anx.type || '').toLowerCase();
       var mediaSrcRaw = anx.url || anx.dataUrl || (typeof anx === 'string' ? anx : '');
       var mediaSrc = typeof sanitizeMediaUrl === 'function' ? sanitizeMediaUrl(mediaSrcRaw) : escapeHTML(mediaSrcRaw);
-      if (!mediaSrc) return;
       var safeName = escapeHTML(anx.name || anx.nome || 'Arquivo Anexo');
+      if (!mediaSrc) {
+        if (anx.id && typeof window.obterMidiaIDB === 'function') {
+          qtdOutros++;
+          outrosHTML +=
+            '<div class="idb-media-slot" data-idb-media-id="' + escapeHTML(String(anx.id)) + '" data-idb-media-name="' + safeName + '" data-idb-media-type="' + escapeHTML(fType) + '" style="background:#F8FAFC;padding:10px 12px;border-radius:8px;border:1px solid #E2E8F0;font-size:12px;color:#64748B;">' +
+              'Carregando mídia local: <strong>' + safeName + '</strong>...' +
+            '</div>';
+        }
+        return;
+      }
       var isImg = fType.startsWith('image/') || mediaSrc.indexOf('data:image/') === 0 || /\.(jpg|jpeg|png|gif|webp|bmp)(\?.*)?$/i.test(fName);
       var isPdf = fType === 'application/pdf' || mediaSrc.indexOf('data:application/pdf') === 0 || /\.pdf(\?.*)?$/i.test(fName);
       var isVid = fType.startsWith('video/') || mediaSrc.indexOf('data:video/') === 0 || /\.(mp4|webm|mov|mkv|avi|ogg)(\?.*)?$/i.test(fName);
@@ -10784,8 +10994,17 @@
         var mediaSrcRaw = anx.url || anx.dataUrl || (typeof anx === 'string' ? anx : '');
         if (!mediaSrcRaw && anx.caminho) mediaSrcRaw = anx.caminho;
         var mediaSrc = typeof sanitizeMediaUrl === 'function' ? sanitizeMediaUrl(mediaSrcRaw) : escapeHTML(mediaSrcRaw);
-        if (!mediaSrc) return;
         var safeAnxName = escapeHTML(anx.name || anx.nome || anx.fileName || 'Arquivo Anexo');
+        if (!mediaSrc) {
+          if (anx.id && typeof window.obterMidiaIDB === 'function') {
+            qtdOcOutros++;
+            ocOutrosHTML +=
+              '<div class="idb-media-slot" data-idb-media-id="' + escapeHTML(String(anx.id)) + '" data-idb-media-name="' + safeAnxName + '" data-idb-media-type="' + escapeHTML(fType) + '" style="background:#F8FAFC;padding:10px 12px;border-radius:8px;border:1px solid #E2E8F0;font-size:12px;color:#64748B;">' +
+                'Carregando mídia local: <strong>' + safeAnxName + '</strong>...' +
+              '</div>';
+          }
+          return;
+        }
         var isImg = fType.startsWith('image/') ||
                     mediaSrc.startsWith('data:image/') ||
                     fName.match(/\.(jpg|jpeg|png|gif|webp|bmp)$/i) ||
@@ -11093,6 +11312,60 @@
       }
     }
     abrirPopup('popup-detalhes-historico');
+    if (modalBody && typeof window.obterMidiaIDB === 'function') {
+      var idbSlots = modalBody.querySelectorAll('.idb-media-slot[data-idb-media-id]');
+      idbSlots.forEach(function (slot) {
+        var mId = slot.getAttribute('data-idb-media-id');
+        var mName = slot.getAttribute('data-idb-media-name') || 'Arquivo Anexo';
+        var mType = (slot.getAttribute('data-idb-media-type') || '').toLowerCase();
+        window.obterMidiaIDB(mId).then(function (resolvedSrc) {
+          if (!slot.isConnected) return;
+          var safeResolved = resolvedSrc ? (typeof sanitizeMediaUrl === 'function' ? sanitizeMediaUrl(resolvedSrc) : escapeHTML(resolvedSrc)) : '';
+          if (!safeResolved) {
+            slot.innerHTML = '<span style="color:#94A3B8;">📎 ' + escapeHTML(mName) + ' (mídia local indisponível neste dispositivo)</span>';
+            return;
+          }
+          var lowName = mName.toLowerCase();
+          var isImg = mType.indexOf('image/') === 0 || safeResolved.indexOf('data:image/') === 0 || /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(lowName);
+          var isVid = mType.indexOf('video/') === 0 || safeResolved.indexOf('data:video/') === 0 || /\.(mp4|webm|mov|mkv|avi|ogg)$/i.test(lowName);
+          var isPdf = mType === 'application/pdf' || safeResolved.indexOf('data:application/pdf') === 0 || /\.pdf$/i.test(lowName);
+          if (isImg) {
+            slot.style.cssText = 'background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;overflow:hidden;';
+            slot.innerHTML =
+              '<div style="background:#F8FAFC;height:185px;display:flex;align-items:center;justify-content:center;padding:6px;cursor:pointer;" onclick="abrirQuickLook(this.querySelector(\'img\').src, this.querySelector(\'img\').alt)" title="Clique para ampliar">' +
+                '<img src="' + safeResolved + '" alt="' + escapeHTML(mName) + '" style="max-width:100%;max-height:100%;border-radius:6px;object-fit:contain;" />' +
+              '</div>' +
+              '<div style="padding:7px 10px;border-top:1px solid #F1F5F9;display:flex;align-items:center;justify-content:space-between;font-size:11px;">' +
+                '<strong style="color:#0F172A;">' + escapeHTML(mName) + '</strong>' +
+                '<a href="' + safeResolved + '" download="' + escapeHTML(mName) + '" style="color:#0071E3;font-weight:700;text-decoration:none;">Baixar</a>' +
+              '</div>';
+          } else if (isVid) {
+            slot.style.cssText = 'background:#FFFFFF;padding:10px;border-radius:10px;border:1px solid #E2E8F0;';
+            slot.innerHTML =
+              '<video src="' + safeResolved + '" controls style="width:100%;max-height:320px;border-radius:6px;background:#000;" preload="metadata"></video>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;font-size:11.5px;">' +
+                '<strong style="color:#0F172A;">' + escapeHTML(mName) + '</strong>' +
+                '<a href="' + safeResolved + '" download="' + escapeHTML(mName) + '" style="color:#0071E3;font-weight:700;text-decoration:none;">Baixar Vídeo</a>' +
+              '</div>';
+          } else if (isPdf) {
+            var pdfUrl = (typeof obterUrlSeguraParaPDF === 'function') ? obterUrlSeguraParaPDF(safeResolved) : safeResolved;
+            slot.style.cssText = 'background:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;overflow:hidden;';
+            slot.innerHTML =
+              '<div style="padding:9px 12px;background:#F8FAFC;border-bottom:1px solid #E2E8F0;display:flex;align-items:center;justify-content:space-between;">' +
+                '<strong style="font-size:12px;color:#0F172A;">PDF · ' + escapeHTML(mName) + '</strong>' +
+                '<a href="' + escapeHTML(pdfUrl) + '" download="' + escapeHTML(mName) + '" style="color:#0071E3;font-weight:700;font-size:11px;text-decoration:none;">Baixar PDF</a>' +
+              '</div>' +
+              '<iframe src="' + escapeHTML(pdfUrl) + '#toolbar=1&navpanes=0" title="' + escapeHTML(mName) + '" style="width:100%;height:380px;border:none;display:block;background:#F8FAFC;"></iframe>';
+          } else {
+            slot.innerHTML =
+              '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+                '<strong style="color:#0F172A;">📄 ' + escapeHTML(mName) + '</strong>' +
+                '<a href="' + safeResolved + '" download="' + escapeHTML(mName) + '" style="color:#0071E3;font-weight:700;text-decoration:none;">Abrir / Baixar</a>' +
+              '</div>';
+          }
+        }).catch(function () {});
+      });
+    }
     if (typeof lucide !== 'undefined') lucide.createIcons();
   }
   window.verDetalhesHistoricoDirect = verDetalhesHistoricoDirect;
@@ -11383,6 +11656,28 @@
       if (!payload) return;
       mostrarToast(payload.titulo, payload.mensagem, payload.tipo);
     });
+
+    function tocarSomNotificacao() {
+      if (isNotificacoesMutadas()) return;
+      try {
+        var AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        var ctx = new AudioCtx();
+        var osc = ctx.createOscillator();
+        var gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.09);
+        gain.gain.setValueAtTime(0.06, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.19);
+        setTimeout(function () { try { ctx.close(); } catch (eClose) {} }, 250);
+      } catch (e) {}
+    }
+    window.tocarSomNotificacao = tocarSomNotificacao;
 
     function adicionarNotificacao(titulo, mensagem, tipo, exibirToast, chaveAutomatica) {
       if (chaveAutomatica && Array.isArray(Store.notificacoesDispensadas) && Store.notificacoesDispensadas.includes(chaveAutomatica)) {
@@ -15311,7 +15606,11 @@
     function exportarCSVEquipamentos() {
       var ctx = obterEquipamentosFiltradosAtuais();
       var cab = ['nome','categoria','codigo_patrimonio','numero_serie','fabricante_modelo','praca','setor_local','rack_posicao','status_operacional','criticidade','ip_gerencia','custodia_atual','proxima_preventiva','garantia_ate','tags','obs_tecnicas'];
-      var escCsv = function (v) { return '"' + String(v || '').replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"'; };
+      var escCsv = function (v) {
+        var s = String(v || '').replace(/\r?\n/g, ' ');
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+      };
       var linhas = [cab.join(';')];
       ctx.filtrados.forEach(function (eq) {
         var ip = (eq.dados_tags && eq.dados_tags.rede && eq.dados_tags.rede.ip_gerencia) ? eq.dados_tags.rede.ip_gerencia : '';
@@ -15449,6 +15748,7 @@
     window.analisarPreviewCSVEquipamentos = analisarPreviewCSVEquipamentos;
 
     async function executarImportacaoCSVEquipamentos() {
+      if (!Session.hasRole(['TI/ADM', 'Gestor'], 'importar equipamentos em massa via CSV')) return;
       if (csvParsedRowsDraft.length === 0) return;
       var btn = document.getElementById('btn-confirmar-import-csv');
       if (btn) { btn.disabled = true; btn.textContent = 'Importando...'; }
