@@ -12,6 +12,7 @@ html, body {
 }
 :root {
   --blue:        #0071E3;
+  --blue-dk:     #0058B0;
   --blue-hover:  #0077ED;
   --blue-lt:     rgba(0, 113, 227, 0.08);
   --blue-border: rgba(0, 113, 227, 0.24);

@@ -23,14 +23,30 @@
       });
     }
 
-    function salvarMidiaIDB(id, dataUrl, meta) {
+    function salvarMidiaIDB(id, dataOrBlob, meta) {
       return openMediaDB().then(function (db) {
         if (!db) return false;
         return new Promise(function (resolve) {
           try {
             var tx = db.transaction(IDB_STORE, 'readwrite');
             var store = tx.objectStore(IDB_STORE);
-            store.put({ id: id, data: dataUrl, meta: meta || {}, timestamp: Date.now() });
+            store.put({ id: id, data: dataOrBlob, meta: meta || {}, timestamp: Date.now() });
+            tx.oncomplete = function () { resolve(true); };
+            tx.onerror = function () { resolve(false); };
+          } catch (e) { resolve(false); }
+        });
+      });
+    }
+
+    function removerMidiaIDB(id) {
+      if (!id) return Promise.resolve(false);
+      return openMediaDB().then(function (db) {
+        if (!db) return false;
+        return new Promise(function (resolve) {
+          try {
+            var tx = db.transaction(IDB_STORE, 'readwrite');
+            var store = tx.objectStore(IDB_STORE);
+            store.delete(id);
             tx.oncomplete = function () { resolve(true); };
             tx.onerror = function () { resolve(false); };
           } catch (e) { resolve(false); }
@@ -47,7 +63,19 @@
             var tx = db.transaction(IDB_STORE, 'readonly');
             var store = tx.objectStore(IDB_STORE);
             var req = store.get(id);
-            req.onsuccess = function () { resolve(req.result ? req.result.data : null); };
+            req.onsuccess = function () {
+              var raw = req.result ? req.result.data : null;
+              if (!raw) { resolve(null); return; }
+              if (typeof Blob !== 'undefined' && raw instanceof Blob) {
+                try { resolve(URL.createObjectURL(raw)); return; } catch (eBlob) { resolve(null); return; }
+              }
+              if (typeof raw === 'string' && raw.indexOf('blob:') === 0) {
+                /* URL blob: de sessão anterior já expirou no navegador */
+                resolve(null);
+                return;
+              }
+              resolve(raw);
+            };
             req.onerror = function () { resolve(null); };
           } catch (e) { resolve(null); }
         });
@@ -134,28 +162,49 @@
         var mediaId = 'med_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
         comprimirImagemSeNecessario(file, function (dataUrl, blobOuFile) {
           var finalFile = blobOuFile || file;
+          var isBlobPreview = typeof dataUrl === 'string' && dataUrl.indexOf('blob:') === 0;
           var mediaObj = {
             id: mediaId,
             name: file.name,
             type: (finalFile && finalFile.type) ? finalFile.type : (file.type || 'image/jpeg'),
             size: (finalFile && finalFile.size) ? finalFile.size : file.size,
             dataUrl: dataUrl,
-            fileObj: finalFile
+            fileObj: finalFile,
+            _uploading: false
           };
           Store.uploadedFilesStore[containerId].push(mediaObj);
-          salvarMidiaIDB(mediaId, dataUrl, { name: file.name, type: mediaObj.type, size: mediaObj.size });
-          /* Envia em segundo plano para o Supabase Storage (se bucket ativo), liberando o banco de Base64 */
+          /* Para vídeos (preview blob:), persiste o Blob binário no IndexedDB em vez da URL efêmera */
+          var payloadIDB = (isBlobPreview && typeof Blob !== 'undefined' && finalFile instanceof Blob) ? finalFile : dataUrl;
+          salvarMidiaIDB(mediaId, payloadIDB, { name: file.name, type: mediaObj.type, size: mediaObj.size });
+          /* Envia em segundo plano para o Supabase Storage e propaga URL definitiva via EventBus mesmo se salvo antes */
           if (window.DBService && typeof window.DBService.uploadMedia === 'function') {
             var pracaSlug = (app.Session && typeof app.Session.getPracaAtual === 'function' && app.Session.getPracaAtual().indexOf('Uber') !== -1) ? 'udi' : 'jf';
             var dt = new Date();
             var pasta = pracaSlug + '/' + dt.getFullYear() + '-' + (dt.getMonth() + 1 < 10 ? '0' : '') + (dt.getMonth() + 1);
-            window.DBService.uploadMedia(finalFile, pasta, file.name).then(function (upRes) {
+            mediaObj._uploading = true;
+            mediaObj._uploadPromise = window.DBService.uploadMedia(finalFile, pasta, file.name).then(function (upRes) {
+              mediaObj._uploading = false;
               if (upRes && upRes.ok && upRes.url) {
                 mediaObj.url = upRes.url;
                 mediaObj.storagePath = upRes.storagePath;
                 mediaObj.bucket = upRes.bucket;
+                if (app && app.EventBus && typeof app.EventBus.emit === 'function') {
+                  app.EventBus.emit('media:uploaded', {
+                    id: mediaObj.id,
+                    url: upRes.url,
+                    storagePath: upRes.storagePath,
+                    bucket: upRes.bucket
+                  });
+                }
+                if (Store.uploadedFilesStore[containerId] && Store.uploadedFilesStore[containerId].indexOf(mediaObj) !== -1) {
+                  renderPreviewsForContainer(containerId);
+                }
               }
-            }).catch(function () {});
+              return upRes;
+            }).catch(function () {
+              mediaObj._uploading = false;
+              return { ok: false };
+            });
           }
           pending--;
           if (pending === 0) {
@@ -173,7 +222,13 @@
         event.preventDefault();
       }
       if (Store.uploadedFilesStore[containerId] && Store.uploadedFilesStore[containerId][index] !== undefined) {
-        Store.uploadedFilesStore[containerId].splice(index, 1);
+        var removed = Store.uploadedFilesStore[containerId].splice(index, 1)[0];
+        if (removed) {
+          if (removed.dataUrl && String(removed.dataUrl).indexOf('blob:') === 0 && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            try { URL.revokeObjectURL(removed.dataUrl); } catch (eRev) {}
+          }
+          if (removed.id) removerMidiaIDB(removed.id);
+        }
         renderPreviewsForContainer(containerId);
       }
     }

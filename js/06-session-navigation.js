@@ -252,19 +252,26 @@
       upTurno.setAttribute('title', prefixo + turnoAtivoSessao.codigo + ' (' + turnoAtivoSessao.horario + ')');
     }
 
+    var _sessaoIniciadaMs = Date.now();
+
     function salvarTurnoSessaoAtual() {
       var tObj = TURNOS_OFICIAIS_TV.find(function (x) { return x.id === turnoSelecionadoEntradaId; }) || sugerirTurnoPorEscala(escalaTurnoEntradaAtiva);
       if (!tObj) return;
       var entradaFlex = tObj.flexivel ? (horaEntradaFlexPorTurno[tObj.id] || tObj.inicioPadrao) : '';
       var horarioFinal = tObj.flexivel ? calcularFaixaHorarioFlexivel(tObj, entradaFlex) : tObj.horario;
+      var inicioAnterior = (turnoAtivoSessao && turnoAtivoSessao.dateKey === getDateKeyHoje() && Number(turnoAtivoSessao.iniciadoEm) > 0)
+        ? Number(turnoAtivoSessao.iniciadoEm)
+        : Date.now();
       turnoAtivoSessao = {
         dateKey: getDateKeyHoje(),
         id: tObj.id,
         escala: tObj.escala,
         codigo: tObj.codigo,
         horario: horarioFinal,
-        entradaFlex: entradaFlex
+        entradaFlex: entradaFlex,
+        iniciadoEm: inicioAnterior
       };
+      _sessaoIniciadaMs = inicioAnterior;
       Storage.setJSON(KEYS.TURNO_ATIVO, turnoAtivoSessao);
       atualizarUITurnoAtivo();
     }
@@ -272,9 +279,22 @@
 
     function limparTurnoSessaoAtual() {
       turnoAtivoSessao = null;
+      _sessaoIniciadaMs = Date.now();
       Storage.remove(KEYS.TURNO_ATIVO);
       atualizarUITurnoAtivo();
     }
+
+    function getTempoLogadoStr() {
+      var baseMs = (turnoAtivoSessao && Number(turnoAtivoSessao.iniciadoEm) > 0)
+        ? Number(turnoAtivoSessao.iniciadoEm)
+        : _sessaoIniciadaMs;
+      var diffMin = Math.max(1, Math.floor((Date.now() - baseMs) / 60000));
+      if (diffMin < 60) return diffMin + ' min';
+      var horas = Math.floor(diffMin / 60);
+      var mins = diffMin % 60;
+      return horas + 'h' + (mins > 0 ? (' ' + mins + 'min') : '');
+    }
+    window.getTempoLogadoStr = getTempoLogadoStr;
 
     function obterLabelTurnoAtivoCurto() {
       if (!turnoAtivoSessao) return '';

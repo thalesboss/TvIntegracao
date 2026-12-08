@@ -2634,7 +2634,11 @@
     function exportarCSVEquipamentos() {
       var ctx = obterEquipamentosFiltradosAtuais();
       var cab = ['nome','categoria','codigo_patrimonio','numero_serie','fabricante_modelo','praca','setor_local','rack_posicao','status_operacional','criticidade','ip_gerencia','custodia_atual','proxima_preventiva','garantia_ate','tags','obs_tecnicas'];
-      var escCsv = function (v) { return '"' + String(v || '').replace(/"/g, '""').replace(/\r?\n/g, ' ') + '"'; };
+      var escCsv = function (v) {
+        var s = String(v || '').replace(/\r?\n/g, ' ');
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return '"' + s.replace(/"/g, '""') + '"';
+      };
       var linhas = [cab.join(';')];
       ctx.filtrados.forEach(function (eq) {
         var ip = (eq.dados_tags && eq.dados_tags.rede && eq.dados_tags.rede.ip_gerencia) ? eq.dados_tags.rede.ip_gerencia : '';
@@ -2772,6 +2776,7 @@
     window.analisarPreviewCSVEquipamentos = analisarPreviewCSVEquipamentos;
 
     async function executarImportacaoCSVEquipamentos() {
+      if (!Session.hasRole(['TI/ADM', 'Gestor'], 'importar equipamentos em massa via CSV')) return;
       if (csvParsedRowsDraft.length === 0) return;
       var btn = document.getElementById('btn-confirmar-import-csv');
       if (btn) { btn.disabled = true; btn.textContent = 'Importando...'; }

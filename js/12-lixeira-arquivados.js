@@ -239,9 +239,11 @@
           if (h.id === idParaSalvar || h.id === targetId || h.id === ('h_oc_' + cleanOcId) || h.ocId === cleanOcId) return false;
           return true;
         });
-        if (typeof window.save === 'function') window.save(Store.ocorrencias);
-        if (typeof window.saveHistorico === 'function') window.saveHistorico(Store.historicoSeedData);
-        app.requestRender(false);
+        if (app.Storage && app.KEYS) {
+          app.Storage.setJSON(app.KEYS.OCORRENCIAS_CACHE, app.Storage.stripHeavyMediaForCache(Store.ocorrencias));
+          app.Storage.setJSON(app.KEYS.HISTORICO_CACHE, app.Storage.stripHeavyMediaForCache(Store.historicoSeedData));
+        }
+        app.requestRender(true);
         if (typeof window.mostrarToast === 'function') {
           window.mostrarToast('Movida para a Lixeira', '"' + titulo + '" ficará disponível na Lixeira por 7 dias.', 'info');
         }

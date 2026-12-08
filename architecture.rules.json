@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Regras declarativas de fronteiras arquiteturais do sistema TV Integracao. Enforcadas automaticamente por build.py e GitHub Actions CI.",
+  "description": "Regras declarativas de fronteiras arquiteturais do sistema TV Integracao. Enforcadas automaticamente por build.py.",
   "layers": {
     "core": [
       "00-core.js"

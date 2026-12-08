@@ -317,7 +317,7 @@
       exibirMsgLogin(msgEl, 'Enviando código de verificação para <strong>' + escapeHTML(email) + '</strong>...', 'info');
       _ultimoEnvioCodigoRec = agora;
       try {
-        await fetch(relayUrl, {
+        var resMail = await fetch(relayUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
@@ -327,11 +327,27 @@
             sessionToken: (Session && typeof Session.getAccessToken === 'function') ? Session.getAccessToken() : ''
           })
         });
+        if (!resMail.ok) {
+          throw new Error('HTTP ' + resMail.status);
+        }
+        var respTxt = '';
+        try { respTxt = await resMail.text(); } catch (eTxt) {}
+        if (respTxt) {
+          try {
+            var respJson = JSON.parse(respTxt);
+            if (respJson && respJson.ok === false) {
+              throw new Error(respJson.error || respJson.message || 'Falha no envio do código');
+            }
+          } catch (eJson) {
+            if (eJson && eJson.name !== 'SyntaxError') throw eJson;
+          }
+        }
         exibirMsgLogin(msgEl, '📩 Código enviado! Confira sua caixa de entrada (ou spam) em <strong>' + escapeHTML(email) + '</strong>.', 'ok');
         var codEl = document.getElementById('ident-rec-codigo');
         if (codEl) { codEl.value = ''; setTimeout(function () { codEl.focus(); }, 100); }
       } catch (err) {
-        exibirMsgLogin(msgEl, 'Não foi possível contactar o servidor de e-mail. Tente novamente.', 'erro');
+        _ultimoEnvioCodigoRec = 0;
+        exibirMsgLogin(msgEl, 'Não foi possível enviar o código por e-mail (' + escapeHTML((err && err.message) || 'erro de rede') + '). Tente novamente.', 'erro');
       }
     }
     window.solicitarRecuperacaoSenha = solicitarRecuperacaoSenha;
@@ -445,16 +461,25 @@
             );
           }
           if (!resOp.ok) {
-            window.DBService.setCredentials('', '');
-            var boxChaveErr = document.getElementById('ident-box-chave-estacao');
-            if (boxChaveErr) boxChaveErr.style.display = 'block';
-            var inChaveErr = document.getElementById('ident-chave-estacao-input');
-            exibirMsgLogin(
-              msgEl,
-              '🔑 As credenciais salvas nesta estação expiraram ou são inválidas (HTTP ' + Number(resOp.status || 0) + '). Digite a <strong>Chave de Acesso da Estação</strong> acima e clique em Continuar.',
-              'erro'
-            );
-            if (inChaveErr) inChaveErr.focus();
+            var isAuthCredError = (resOp.status === 401 || resOp.status === 403);
+            if (isAuthCredError) {
+              window.DBService.setCredentials('', '');
+              var boxChaveErr = document.getElementById('ident-box-chave-estacao');
+              if (boxChaveErr) boxChaveErr.style.display = 'block';
+              var inChaveErr = document.getElementById('ident-chave-estacao-input');
+              exibirMsgLogin(
+                msgEl,
+                '🔑 As credenciais salvas nesta estação expiraram ou são inválidas (HTTP ' + Number(resOp.status || 0) + '). Digite a <strong>Chave de Acesso da Estação</strong> acima e clique em Continuar.',
+                'erro'
+              );
+              if (inChaveErr) inChaveErr.focus();
+            } else {
+              exibirMsgLogin(
+                msgEl,
+                '⚠️ O servidor do banco respondeu com erro temporário (HTTP ' + Number(resOp.status || 0) + '). Aguarde alguns segundos e clique em Continuar novamente.',
+                'erro'
+              );
+            }
             if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
             return;
           }
@@ -510,16 +535,11 @@
           }
           return;
         } catch (errFetch) {
-          window.DBService.setCredentials('', '');
-          var boxChaveNet = document.getElementById('ident-box-chave-estacao');
-          if (boxChaveNet) boxChaveNet.style.display = 'block';
-          var inChaveNet = document.getElementById('ident-chave-estacao-input');
           exibirMsgLogin(
             msgEl,
-            '🔑 Falha de conexão com as credenciais salvas (' + escapeHTML(errFetch.message || 'erro de rede') + '). Confira sua internet ou digite a <strong>Chave de Acesso da Estação</strong> acima e clique em Continuar.',
+            '⚠️ Falha temporária de conexão com o banco (' + escapeHTML((errFetch && errFetch.message) || 'erro de rede') + '). Confira sua internet e tente novamente.',
             'erro'
           );
-          if (inChaveNet) inChaveNet.focus();
           if (btn) { btn.disabled = false; btn.textContent = 'Continuar'; }
           return;
         }
@@ -581,8 +601,8 @@
           return;
         }
         if (btn) { btn.disabled = true; btn.textContent = 'Salvando senha...'; }
-        var novoHash = await hashSenhaSHA256(sNova, opAtivo.email || email);
         try {
+          var novoHash = await hashSenhaSHA256(sNova, opAtivo.email || email);
           /* Prioriza RPC segura SECURITY DEFINER; mantém fallback PATCH apenas caso o banco ainda não tenha a RPC */
           var resRpcSet = await window.DBService.rpc(
             'definir_senha_primeiro_acesso',
@@ -607,7 +627,7 @@
           }
           opAtivo.possui_senha = true;
         } catch (errP) {
-          exibirMsgLogin(msgEl, 'Erro de rede ao salvar senha: ' + escapeHTML(errP.message || 'falha de conexão'), 'erro');
+          exibirMsgLogin(msgEl, 'Erro ao salvar senha: ' + escapeHTML((errP && errP.message) || 'falha de conexão'), 'erro');
           if (btn) { btn.disabled = false; btn.textContent = 'Salvar Senha e Entrar'; }
           return;
         }
@@ -617,69 +637,77 @@
           exibirMsgLogin(msgEl, 'Por favor, digite sua <strong>senha pessoal</strong>.', 'erro');
           return;
         }
+        if (btn) { btn.disabled = true; btn.textContent = 'Validando senha...'; }
         var senhaValida = false;
         var usarFallbackHashLocal = !opAtivo._usouViewSegura;
-        if (opAtivo._usouViewSegura) {
-          var hashPbkdf2Rpc = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
-          var resRpc = await window.DBService.rpc(
-            'autenticar_operador',
-            { p_email: opAtivo.email || email, p_senha_hash: hashPbkdf2Rpc },
-            reqOpts
-          );
-          if (resRpc.status === 404) {
-            usarFallbackHashLocal = true;
-            var resOpLegacy = await window.DBService.select(
-              'operadores',
-              'id=eq.' + encodeURIComponent(opAtivo.id) + '&select=senha_hash&limit=1',
+        try {
+          if (opAtivo._usouViewSegura) {
+            var hashPbkdf2Rpc = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
+            var resRpc = await window.DBService.rpc(
+              'autenticar_operador',
+              { p_email: opAtivo.email || email, p_senha_hash: hashPbkdf2Rpc },
               reqOpts
             );
-            if (resOpLegacy.ok && Array.isArray(resOpLegacy.data) && resOpLegacy.data[0]) {
-              opAtivo.senha_hash = resOpLegacy.data[0].senha_hash;
-            }
-          } else if (resRpc.ok) {
-            var rowsRpc = resRpc.data;
-            if (Array.isArray(rowsRpc) && rowsRpc[0] && rowsRpc[0].autenticado === true) {
-              senhaValida = true;
-            } else {
-              var hashLegadoRpc = await hashSenhaSHA256(sDigitada);
-              var resRpcLeg = await window.DBService.rpc(
-                'autenticar_operador',
-                { p_email: opAtivo.email || email, p_senha_hash: hashLegadoRpc },
+            if (resRpc.status === 404) {
+              usarFallbackHashLocal = true;
+              var resOpLegacy = await window.DBService.select(
+                'operadores',
+                'id=eq.' + encodeURIComponent(opAtivo.id) + '&select=senha_hash&limit=1',
                 reqOpts
               );
-              if (resRpcLeg.ok && Array.isArray(resRpcLeg.data) && resRpcLeg.data[0] && resRpcLeg.data[0].autenticado === true) {
+              if (resOpLegacy.ok && Array.isArray(resOpLegacy.data) && resOpLegacy.data[0]) {
+                opAtivo.senha_hash = resOpLegacy.data[0].senha_hash;
+              }
+            } else if (resRpc.ok) {
+              var rowsRpc = resRpc.data;
+              if (Array.isArray(rowsRpc) && rowsRpc[0] && rowsRpc[0].autenticado === true) {
                 senhaValida = true;
-                window.DBService.rpc(
-                  'atualizar_hash_legado_operador',
-                  { p_email: opAtivo.email || email, p_hash_antigo: hashLegadoRpc, p_hash_novo: hashPbkdf2Rpc },
+              } else {
+                var hashLegadoRpc = await hashSenhaSHA256(sDigitada);
+                var resRpcLeg = await window.DBService.rpc(
+                  'autenticar_operador',
+                  { p_email: opAtivo.email || email, p_senha_hash: hashLegadoRpc },
                   reqOpts
-                ).catch(function () {});
+                );
+                if (resRpcLeg.ok && Array.isArray(resRpcLeg.data) && resRpcLeg.data[0] && resRpcLeg.data[0].autenticado === true) {
+                  senhaValida = true;
+                  window.DBService.rpc(
+                    'atualizar_hash_legado_operador',
+                    { p_email: opAtivo.email || email, p_hash_antigo: hashLegadoRpc, p_hash_novo: hashPbkdf2Rpc },
+                    reqOpts
+                  ).catch(function () {});
+                }
               }
             }
           }
-        }
-        if (usarFallbackHashLocal) {
-          var hashArmazenado = String(opAtivo.senha_hash || '');
-          if (hashArmazenado.indexOf('pbkdf2v2$') === 0) {
-            var hashPbkdf2 = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
-            senhaValida = (hashPbkdf2 === hashArmazenado);
-          } else if (hashArmazenado) {
-            var hashLegado = await hashSenhaSHA256(sDigitada);
-            senhaValida = (hashLegado === hashArmazenado);
-            if (senhaValida) {
-              try {
-                var hashUpgrade = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
-                window.DBService.rpc(
-                  'atualizar_hash_legado_operador',
-                  { p_email: opAtivo.email || email, p_hash_antigo: hashLegado, p_hash_novo: hashUpgrade },
-                  reqOpts
-                ).catch(function () {});
-              } catch (eUpg) {}
+          if (usarFallbackHashLocal) {
+            var hashArmazenado = String(opAtivo.senha_hash || '');
+            if (hashArmazenado.indexOf('pbkdf2v2$') === 0) {
+              var hashPbkdf2 = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
+              senhaValida = (hashPbkdf2 === hashArmazenado);
+            } else if (hashArmazenado) {
+              var hashLegado = await hashSenhaSHA256(sDigitada);
+              senhaValida = (hashLegado === hashArmazenado);
+              if (senhaValida) {
+                try {
+                  var hashUpgrade = await hashSenhaSHA256(sDigitada, opAtivo.email || email);
+                  window.DBService.rpc(
+                    'atualizar_hash_legado_operador',
+                    { p_email: opAtivo.email || email, p_hash_antigo: hashLegado, p_hash_novo: hashUpgrade },
+                    reqOpts
+                  ).catch(function () {});
+                } catch (eUpg) {}
+              }
             }
           }
+        } catch (errAuth) {
+          exibirMsgLogin(msgEl, 'Erro ao validar senha: ' + escapeHTML((errAuth && errAuth.message) || 'falha de conexão'), 'erro');
+          if (btn) { btn.disabled = false; btn.textContent = 'Entrar no Sistema'; }
+          return;
         }
         if (!senhaValida) {
           exibirMsgLogin(msgEl, '❌ <strong>Senha incorreta.</strong> Tente novamente.', 'erro');
+          if (btn) { btn.disabled = false; btn.textContent = 'Entrar no Sistema'; }
           var inAtErr = document.getElementById('ident-senha-atual');
           if (inAtErr) { inAtErr.focus(); inAtErr.select(); }
           return;

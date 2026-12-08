@@ -579,8 +579,8 @@
       arr.forEach(function(a) {
         if (!a) return;
         var src = a.url || a.dataUrl || (typeof a === 'string' ? a : '');
-        if (!src) return;
-        var k = (a.name || '') + '|' + src.slice(0, 80) + '|' + src.length;
+        if (!src && !a.id) return;
+        var k = a.id ? ('id:' + a.id) : ((a.name || '') + '|' + src.slice(0, 80) + '|' + src.length);
         if (!vistosAnx[k]) {
           vistosAnx[k] = true;
           listaAnexos.push(a);
@@ -625,8 +625,17 @@
       var fType = (anx.type || '').toLowerCase();
       var mediaSrcRaw = anx.url || anx.dataUrl || (typeof anx === 'string' ? anx : '');
       var mediaSrc = typeof sanitizeMediaUrl === 'function' ? sanitizeMediaUrl(mediaSrcRaw) : escapeHTML(mediaSrcRaw);
-      if (!mediaSrc) return;
       var safeName = escapeHTML(anx.name || anx.nome || 'Arquivo Anexo');
+      if (!mediaSrc) {
+        if (anx.id && typeof window.obterMidiaIDB === 'function') {
+          qtdOutros++;
+          outrosHTML +=
+            '<div class="idb-media-slot" data-idb-media-id="' + escapeHTML(String(anx.id)) + '" data-idb-media-name="' + safeName + '" data-idb-media-type="' + escapeHTML(fType) + '" style="background:#F8FAFC;padding:10px 12px;border-radius:8px;border:1px solid #E2E8F0;font-size:12px;color:#64748B;">' +
+              'Carregando mídia local: <strong>' + safeName + '</strong>...' +
+            '</div>';
+        }
+        return;
+      }
       var isImg = fType.startsWith('image/') || mediaSrc.indexOf('data:image/') === 0 || /\.(jpg|jpeg|png|gif|webp|bmp)(\?.*)?$/i.test(fName);
       var isPdf = fType === 'application/pdf' || mediaSrc.indexOf('data:application/pdf') === 0 || /\.pdf(\?.*)?$/i.test(fName);
       var isVid = fType.startsWith('video/') || mediaSrc.indexOf('data:video/') === 0 || /\.(mp4|webm|mov|mkv|avi|ogg)(\?.*)?$/i.test(fName);
@@ -988,8 +997,17 @@
         var mediaSrcRaw = anx.url || anx.dataUrl || (typeof anx === 'string' ? anx : '');
         if (!mediaSrcRaw && anx.caminho) mediaSrcRaw = anx.caminho;
         var mediaSrc = typeof sanitizeMediaUrl === 'function' ? sanitizeMediaUrl(mediaSrcRaw) : escapeHTML(mediaSrcRaw);
-        if (!mediaSrc) return;
         var safeAnxName = escapeHTML(anx.name || anx.nome || anx.fileName || 'Arquivo Anexo');
+        if (!mediaSrc) {
+          if (anx.id && typeof window.obterMidiaIDB === 'function') {
+            qtdOcOutros++;
+            ocOutrosHTML +=
+              '<div class="idb-media-slot" data-idb-media-id="' + escapeHTML(String(anx.id)) + '" data-idb-media-name="' + safeAnxName + '" data-idb-media-type="' + escapeHTML(fType) + '" style="background:#F8FAFC;padding:10px 12px;border-radius:8px;border:1px solid #E2E8F0;font-size:12px;color:#64748B;">' +
+                'Carregando mídia local: <strong>' + safeAnxName + '</strong>...' +
+              '</div>';
+          }
+          return;
+        }
         var isImg = fType.startsWith('image/') ||
                     mediaSrc.startsWith('data:image/') ||
                     fName.match(/\.(jpg|jpeg|png|gif|webp|bmp)$/i) ||
@@ -1297,6 +1315,60 @@
       }
     }
     abrirPopup('popup-detalhes-historico');
+    if (modalBody && typeof window.obterMidiaIDB === 'function') {
+      var idbSlots = modalBody.querySelectorAll('.idb-media-slot[data-idb-media-id]');
+      idbSlots.forEach(function (slot) {
+        var mId = slot.getAttribute('data-idb-media-id');
+        var mName = slot.getAttribute('data-idb-media-name') || 'Arquivo Anexo';
+        var mType = (slot.getAttribute('data-idb-media-type') || '').toLowerCase();
+        window.obterMidiaIDB(mId).then(function (resolvedSrc) {
+          if (!slot.isConnected) return;
+          var safeResolved = resolvedSrc ? (typeof sanitizeMediaUrl === 'function' ? sanitizeMediaUrl(resolvedSrc) : escapeHTML(resolvedSrc)) : '';
+          if (!safeResolved) {
+            slot.innerHTML = '<span style="color:#94A3B8;">📎 ' + escapeHTML(mName) + ' (mídia local indisponível neste dispositivo)</span>';
+            return;
+          }
+          var lowName = mName.toLowerCase();
+          var isImg = mType.indexOf('image/') === 0 || safeResolved.indexOf('data:image/') === 0 || /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(lowName);
+          var isVid = mType.indexOf('video/') === 0 || safeResolved.indexOf('data:video/') === 0 || /\.(mp4|webm|mov|mkv|avi|ogg)$/i.test(lowName);
+          var isPdf = mType === 'application/pdf' || safeResolved.indexOf('data:application/pdf') === 0 || /\.pdf$/i.test(lowName);
+          if (isImg) {
+            slot.style.cssText = 'background:#FFFFFF;border:1px solid #E2E8F0;border-radius:10px;overflow:hidden;';
+            slot.innerHTML =
+              '<div style="background:#F8FAFC;height:185px;display:flex;align-items:center;justify-content:center;padding:6px;cursor:pointer;" onclick="abrirQuickLook(this.querySelector(\'img\').src, this.querySelector(\'img\').alt)" title="Clique para ampliar">' +
+                '<img src="' + safeResolved + '" alt="' + escapeHTML(mName) + '" style="max-width:100%;max-height:100%;border-radius:6px;object-fit:contain;" />' +
+              '</div>' +
+              '<div style="padding:7px 10px;border-top:1px solid #F1F5F9;display:flex;align-items:center;justify-content:space-between;font-size:11px;">' +
+                '<strong style="color:#0F172A;">' + escapeHTML(mName) + '</strong>' +
+                '<a href="' + safeResolved + '" download="' + escapeHTML(mName) + '" style="color:#0071E3;font-weight:700;text-decoration:none;">Baixar</a>' +
+              '</div>';
+          } else if (isVid) {
+            slot.style.cssText = 'background:#FFFFFF;padding:10px;border-radius:10px;border:1px solid #E2E8F0;';
+            slot.innerHTML =
+              '<video src="' + safeResolved + '" controls style="width:100%;max-height:320px;border-radius:6px;background:#000;" preload="metadata"></video>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;margin-top:6px;font-size:11.5px;">' +
+                '<strong style="color:#0F172A;">' + escapeHTML(mName) + '</strong>' +
+                '<a href="' + safeResolved + '" download="' + escapeHTML(mName) + '" style="color:#0071E3;font-weight:700;text-decoration:none;">Baixar Vídeo</a>' +
+              '</div>';
+          } else if (isPdf) {
+            var pdfUrl = (typeof obterUrlSeguraParaPDF === 'function') ? obterUrlSeguraParaPDF(safeResolved) : safeResolved;
+            slot.style.cssText = 'background:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;overflow:hidden;';
+            slot.innerHTML =
+              '<div style="padding:9px 12px;background:#F8FAFC;border-bottom:1px solid #E2E8F0;display:flex;align-items:center;justify-content:space-between;">' +
+                '<strong style="font-size:12px;color:#0F172A;">PDF · ' + escapeHTML(mName) + '</strong>' +
+                '<a href="' + escapeHTML(pdfUrl) + '" download="' + escapeHTML(mName) + '" style="color:#0071E3;font-weight:700;font-size:11px;text-decoration:none;">Baixar PDF</a>' +
+              '</div>' +
+              '<iframe src="' + escapeHTML(pdfUrl) + '#toolbar=1&navpanes=0" title="' + escapeHTML(mName) + '" style="width:100%;height:380px;border:none;display:block;background:#F8FAFC;"></iframe>';
+          } else {
+            slot.innerHTML =
+              '<div style="display:flex;align-items:center;justify-content:space-between;">' +
+                '<strong style="color:#0F172A;">📄 ' + escapeHTML(mName) + '</strong>' +
+                '<a href="' + safeResolved + '" download="' + escapeHTML(mName) + '" style="color:#0071E3;font-weight:700;text-decoration:none;">Abrir / Baixar</a>' +
+              '</div>';
+          }
+        }).catch(function () {});
+      });
+    }
     if (typeof lucide !== 'undefined') lucide.createIcons();
   }
   window.verDetalhesHistoricoDirect = verDetalhesHistoricoDirect;

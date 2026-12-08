@@ -417,34 +417,37 @@
         return this.request('/rest/v1/' + table + qs, opts);
       },
 
-      upsert: function (table, payload, preferExtra) {
+      upsert: function (table, payload, preferExtra, opts) {
         var prefer = preferExtra || 'resolution=merge-duplicates';
-        return this.request('/rest/v1/' + table, {
+        var extra = Object.assign({}, opts || {}, {
           method: 'POST',
           prefer: prefer,
           body: payload,
           parseJson: prefer.indexOf('return=representation') !== -1
         });
+        return this.request('/rest/v1/' + table, extra);
       },
 
-      patch: function (table, filterQuery, payload, preferExtra) {
+      patch: function (table, filterQuery, payload, preferExtra, opts) {
         var qs = filterQuery ? ('?' + filterQuery.replace(/^\?/, '')) : '';
         var prefer = preferExtra || '';
-        return this.request('/rest/v1/' + table + qs, {
+        var extra = Object.assign({}, opts || {}, {
           method: 'PATCH',
           prefer: prefer,
           body: payload,
           parseJson: prefer.indexOf('return=representation') !== -1
         });
+        return this.request('/rest/v1/' + table + qs, extra);
       },
 
-      remove: function (table, filterQuery) {
+      remove: function (table, filterQuery, opts) {
         var qs = filterQuery ? ('?' + filterQuery.replace(/^\?/, '')) : '';
-        return this.request('/rest/v1/' + table + qs, {
+        var extra = Object.assign({}, opts || {}, {
           method: 'DELETE',
           prefer: 'return=minimal',
           parseJson: false
         });
+        return this.request('/rest/v1/' + table + qs, extra);
       },
 
       rpc: function (fnName, params, opts) {
@@ -468,7 +471,9 @@
             if (!anx) return null;
             var a = Object.assign({}, anx);
             delete a.fileObj;
-            if ((a.url && a.url.indexOf('http') === 0) || a.storagePath) {
+            delete a._uploading;
+            delete a._uploadPromise;
+            if ((a.url && a.url.indexOf('http') === 0) || a.storagePath || (a.dataUrl && String(a.dataUrl).indexOf('blob:') === 0)) {
               delete a.dataUrl;
             }
             return a;
@@ -523,7 +528,9 @@
       saveFotoPerfil: function (url) {
         var safe = Security.sanitizeCssBgUrl(url);
         if (!safe) throw new Error('Formato de imagem inválido.');
-        localStorage.setItem(KEYS.USER_PHOTO, safe);
+        if (!Storage.setText(KEYS.USER_PHOTO, safe)) {
+          throw new Error('Espaço insuficiente no armazenamento local para salvar a foto.');
+        }
       },
       removeFotoPerfil: function () { Storage.remove(KEYS.USER_PHOTO); },
 
@@ -915,7 +922,9 @@
           var localStatusAvancado = ((l.status === 'resolvida' || l.status === 'arquivada') && r.status === 'aberta');
           var editLocalRecente = (l.ultimaEdicaoEm && (!r.ultimaEdicaoEm || l.ultimaEdicaoEm > r.ultimaEdicaoEm));
           if (localStatusAvancado || editLocalRecente) {
-            mapa[l.id] = Object.assign({}, r, l);
+            var merged = Object.assign({}, r, l);
+            mapa[l.id] = merged;
+            DBService.upsertOcorrenciaRemota(merged, false);
           }
         }
       });
@@ -987,5 +996,60 @@
     window.getAbertas = getAbertas;
     window.getArquivadas = getArquivadas;
     window.getResolvidas = getResolvidas;
+
+    /* Atualiza automaticamente ocorrências e histórico quando um upload em segundo plano conclui após o salvamento */
+    function patchAnexoListByMedia(arr, info) {
+      if (!Array.isArray(arr)) return false;
+      var changed = false;
+      arr.forEach(function (a) {
+        if (a && a.id === info.id && (!a.url || a.url !== info.url)) {
+          a.url = info.url;
+          if (info.storagePath) a.storagePath = info.storagePath;
+          if (info.bucket) a.bucket = info.bucket;
+          delete a.dataUrl;
+          delete a._uploading;
+          delete a._uploadPromise;
+          changed = true;
+        }
+      });
+      return changed;
+    }
+
+    EventBus.on('media:uploaded', function (info) {
+      if (!info || !info.id || !info.url) return;
+      var ocAtualizadas = false;
+      (Store.ocorrencias || []).forEach(function (oc) {
+        if (!oc) return;
+        var hit = patchAnexoListByMedia(oc.anexos, info);
+        if (oc.resolucao && patchAnexoListByMedia(oc.resolucao.anexos, info)) hit = true;
+        if (hit) {
+          ocAtualizadas = true;
+          DBService.upsertOcorrenciaRemota(oc, false);
+        }
+      });
+      if (ocAtualizadas) {
+        Storage.setJSON(KEYS.OCORRENCIAS_CACHE, Storage.stripHeavyMediaForCache(Store.ocorrencias));
+      }
+
+      var histAtualizado = false;
+      (Store.historicoSeedData || []).forEach(function (h) {
+        if (!h) return;
+        var hit = patchAnexoListByMedia(h.anexos, info);
+        if (h.resolucao && patchAnexoListByMedia(h.resolucao.anexos, info)) hit = true;
+        if (h.dadosRecebimento && patchAnexoListByMedia(h.dadosRecebimento.anexos, info)) {
+          hit = true;
+          if (typeof h.descResolucao === 'string' && h.descResolucao.indexOf('<!--REC_JSON:') !== -1) {
+            h.descResolucao = h.descResolucao.replace(/<!--REC_JSON:[^>]+-->/g, Markers.encode('REC', h.dadosRecebimento));
+          }
+        }
+        if (hit) {
+          histAtualizado = true;
+          DBService.pushHistoricoItem(h);
+        }
+      });
+      if (histAtualizado) {
+        Storage.setJSON(KEYS.HISTORICO_CACHE, Storage.stripHeavyMediaForCache(Store.historicoSeedData));
+      }
+    });
   });
 })(window, document, window.TVApp);

@@ -235,7 +235,7 @@
       var pracaSig = (typeof window.getPracaAtual === 'function') ? window.getPracaAtual() : 'JF';
       var ocSig = (Store.ocorrencias || []).filter(function (o) {
         return typeof window.pertenceAPracaAtiva !== 'function' || window.pertenceAPracaAtiva(o);
-      }).map(function (o) { return (o.id || '') + '_' + (o.status || '') + '_' + (o.prio || ''); }).join('|');
+      }).map(function (o) { return (o.id || '') + '_' + (o.status || '') + '_' + (o.prio || '') + '_' + (o.ultimaEdicaoEm || '') + '_' + (o.titulo || ''); }).join('|');
       var lixSig = (Store.lixeiraData || []).map(function (i) { return (i.id || '') + '_' + (i.expiraEm || ''); }).join('|');
       var notifSig = (Store.notificacoesStore || []).map(function (n) { return (n.id || '') + '_' + (n.lida ? 1 : 0); }).join('|');
       var histCount = window.getHistoricoCompleto().length;

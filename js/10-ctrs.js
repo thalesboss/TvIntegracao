@@ -1027,10 +1027,31 @@
             senderEmail: Session.getUserEmail(),
             sessionToken: (Session && typeof Session.getAccessToken === 'function') ? Session.getAccessToken() : ''
           })
+        }).then(function(res) {
+          if (!res.ok) {
+            throw new Error('HTTP ' + res.status);
+          }
+          return res.text().then(function(txt) {
+            if (!txt) return;
+            try {
+              var j = JSON.parse(txt);
+              if (j && j.ok === false) {
+                throw new Error(j.error || j.message || 'Falha no relay de e-mail');
+              }
+            } catch (eParse) {
+              if (eParse && eParse.message && eParse.name !== 'SyntaxError') throw eParse;
+            }
+          });
         }).catch(function(err) {
+          window._ultimoDisparoRelayCTRS = 0;
           console.warn('Aviso no disparo de e-mail CTRS:', err);
+          if (app && typeof app.notify === 'function') {
+            app.notify('E-mail CTRS Não Enviado', 'O relatório foi salvo no histórico e copiado, mas o envio automático por e-mail falhou (' + (err && err.message ? err.message : 'rede') + ').', 'warning');
+          }
         });
-      } catch (e) {}
+      } catch (e) {
+        window._ultimoDisparoRelayCTRS = 0;
+      }
     }
     var tipoUp = (tipo || 'INTEGRAÇÃO NOTÍCIA').trim().toUpperCase();
     var chaveJornal = 'INTEGRAÇÃO NOTÍCIA';

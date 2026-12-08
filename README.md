@@ -64,7 +64,7 @@ python build.py
 # 2. Compilar e atualizar cache-busting (?v=...) no index.html para uma nova versão
 python build.py --bump 20.2
 
-# 3. Rodar apenas validação estrita (mesmo comando executado no CI)
+# 3. Rodar apenas validação estrita antes de publicar
 python build.py --check
 ```
 
