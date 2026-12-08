@@ -43,23 +43,8 @@
     "bootstrap": ["core", "services", "ui-shell", "features", "bootstrap"]
   },
   "allowedModuleExceptions": {
-    "00-core.js": [
-      "15-notificacoes-toasts.js"
-    ],
-    "01-popups.js": [
-      "11-ocorrencias-actions.js"
-    ],
     "02-db-service.js": [
-      "03-ocorrencias-render.js",
-      "04-historico-data.js",
-      "05-resolvidas-powerbi.js",
-      "06-session-navigation.js",
-      "13-configuracoes.js",
-      "15-notificacoes-toasts.js",
-      "17b-equipamentos.js"
-    ],
-    "04-historico-data.js": [
-      "03-ocorrencias-render.js"
+      "04-historico-data.js"
     ],
     "05-resolvidas-powerbi.js": [
       "03-ocorrencias-render.js",
@@ -72,7 +57,6 @@
     ],
     "06-session-navigation.js": [
       "03-ocorrencias-render.js",
-      "05-resolvidas-powerbi.js",
       "10-ctrs.js",
       "10b-checklist.js",
       "10c-ronda-udi.js",
@@ -82,67 +66,41 @@
       "17-orcamento.js",
       "17b-equipamentos.js"
     ],
-    "07-media-idb.js": [
-      "01-popups.js",
-      "15-notificacoes-toasts.js"
-    ],
     "08-recebimento.js": [
-      "03-ocorrencias-render.js",
       "04-historico-data.js",
-      "05-resolvidas-powerbi.js",
       "17b-equipamentos.js"
     ],
     "09-compras.js": [
-      "03-ocorrencias-render.js",
-      "04-historico-data.js",
-      "05-resolvidas-powerbi.js"
+      "04-historico-data.js"
     ],
     "10-ctrs.js": [
-      "03-ocorrencias-render.js",
       "04-historico-data.js",
-      "05-resolvidas-powerbi.js",
       "16-dashboards-metricas.js",
       "17b-equipamentos.js"
     ],
     "10c-ronda-udi.js": [
-      "03-ocorrencias-render.js",
       "04-historico-data.js",
-      "05-resolvidas-powerbi.js",
       "11-ocorrencias-actions.js"
     ],
     "11-ocorrencias-actions.js": [
-      "03-ocorrencias-render.js",
-      "05-resolvidas-powerbi.js",
       "16-dashboards-metricas.js",
       "17b-equipamentos.js"
     ],
     "12-lixeira-arquivados.js": [
-      "03-ocorrencias-render.js",
       "04-historico-data.js",
-      "05-resolvidas-powerbi.js",
       "11-ocorrencias-actions.js",
       "16-dashboards-metricas.js",
       "17b-equipamentos.js"
     ],
-    "13-configuracoes.js": [
-      "05-resolvidas-powerbi.js"
-    ],
     "14-historico-ui.js": [
-      "03-ocorrencias-render.js",
       "04-historico-data.js",
       "10-ctrs.js"
     ],
-    "15-notificacoes-toasts.js": [
-      "03-ocorrencias-render.js"
-    ],
     "16-dashboards-metricas.js": [
-      "03-ocorrencias-render.js",
       "04-historico-data.js",
-      "05-resolvidas-powerbi.js",
       "17b-equipamentos.js"
     ],
     "17b-equipamentos.js": [
-      "03-ocorrencias-render.js",
       "04-historico-data.js",
       "10-ctrs.js",
       "11-ocorrencias-actions.js",

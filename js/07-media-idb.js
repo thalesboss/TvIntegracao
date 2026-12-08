@@ -38,6 +38,23 @@
       });
     }
 
+    function obterMidiaIDB(id) {
+      if (!id) return Promise.resolve(null);
+      return openMediaDB().then(function (db) {
+        if (!db) return null;
+        return new Promise(function (resolve) {
+          try {
+            var tx = db.transaction(IDB_STORE, 'readonly');
+            var store = tx.objectStore(IDB_STORE);
+            var req = store.get(id);
+            req.onsuccess = function () { resolve(req.result ? req.result.data : null); };
+            req.onerror = function () { resolve(null); };
+          } catch (e) { resolve(null); }
+        });
+      });
+    }
+    window.obterMidiaIDB = obterMidiaIDB;
+
     function comprimirImagemSeNecessario(file, callback) {
       if (!file || !file.type || !file.type.startsWith('image/') || file.type === 'image/svg+xml') {
         if (file && file.type && file.type.startsWith('video/')) {
@@ -95,14 +112,14 @@
         var nome = (file && file.name) ? file.name : '';
         var tipo = (file && file.type) ? file.type.toLowerCase() : '';
         if (!EXTENSOES_PERMITIDAS_UPLOAD.test(nome) || tipo === 'image/svg+xml' || tipo === 'text/html') {
-          if (typeof window.mostrarToast === 'function') {
-            window.mostrarToast('Formato Bloqueado', 'O arquivo "' + nome + '" não é permitido. Envie apenas JPG, PNG, WEBP, MP4, MOV ou PDF.', 'warning');
+          if (app && typeof app.notify === 'function') {
+            app.notify('Formato Bloqueado', 'O arquivo "' + nome + '" não é permitido. Envie apenas JPG, PNG, WEBP, MP4, MOV ou PDF.', 'warning');
           }
           return false;
         }
         if (file.size > MAX_UPLOAD_SIZE_BYTES) {
-          if (typeof window.mostrarToast === 'function') {
-            window.mostrarToast('Arquivo Muito Grande', 'O arquivo "' + nome + '" excede o limite de 25 MB.', 'warning');
+          if (app && typeof app.notify === 'function') {
+            app.notify('Arquivo Muito Grande', 'O arquivo "' + nome + '" excede o limite de 25 MB.', 'warning');
           }
           return false;
         }
@@ -127,6 +144,19 @@
           };
           Store.uploadedFilesStore[containerId].push(mediaObj);
           salvarMidiaIDB(mediaId, dataUrl, { name: file.name, type: mediaObj.type, size: mediaObj.size });
+          /* Envia em segundo plano para o Supabase Storage (se bucket ativo), liberando o banco de Base64 */
+          if (window.DBService && typeof window.DBService.uploadMedia === 'function') {
+            var pracaSlug = (app.Session && typeof app.Session.getPracaAtual === 'function' && app.Session.getPracaAtual().indexOf('Uber') !== -1) ? 'udi' : 'jf';
+            var dt = new Date();
+            var pasta = pracaSlug + '/' + dt.getFullYear() + '-' + (dt.getMonth() + 1 < 10 ? '0' : '') + (dt.getMonth() + 1);
+            window.DBService.uploadMedia(finalFile, pasta, file.name).then(function (upRes) {
+              if (upRes && upRes.ok && upRes.url) {
+                mediaObj.url = upRes.url;
+                mediaObj.storagePath = upRes.storagePath;
+                mediaObj.bucket = upRes.bucket;
+              }
+            }).catch(function () {});
+          }
           pending--;
           if (pending === 0) {
             renderPreviewsForContainer(containerId);
@@ -170,14 +200,15 @@
         var isImg = fType.startsWith('image/') || /\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(fName);
         var isPdf = fType === 'application/pdf' || fName.endsWith('.pdf');
         var isVid = fType.startsWith('video/') || /\.(mp4|webm|mov|mkv|avi)$/i.test(fName);
-        if (isImg && file.dataUrl) {
+        var previewSrc = file.url || file.dataUrl || '';
+        if (isImg && previewSrc) {
           var img = document.createElement('img');
-          img.src = file.dataUrl;
+          img.src = previewSrc;
           img.alt = file.name || 'Imagem';
           img.loading = 'lazy';
           img.style.cursor = 'pointer';
           img.title = 'Clique para ampliar (Quick Look)';
-          img.onclick = function () { window.abrirQuickLook(file.dataUrl, file.name); };
+          img.onclick = function () { app.EventBus.emit('ui:quicklook', { src: file.url || file.dataUrl, name: file.name }); };
           item.appendChild(img);
         } else if (isPdf) {
           var pdfBox = document.createElement('div');
@@ -189,9 +220,9 @@
           vidBox.className = 'prev-vid';
           vidBox.style.position = 'relative';
           vidBox.style.overflow = 'hidden';
-          if (file.dataUrl) {
+          if (previewSrc) {
             var vEl = document.createElement('video');
-            vEl.src = file.dataUrl;
+            vEl.src = previewSrc;
             vEl.preload = 'metadata';
             vEl.muted = true;
             vEl.style.cssText = 'width:100%;height:100%;object-fit:cover;border-radius:var(--r-sm);';
@@ -219,7 +250,7 @@
         }
         container.appendChild(item);
       });
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(container);
     }
     window.renderPreviewsForContainer = renderPreviewsForContainer;
 

@@ -21,7 +21,9 @@
     CONFIG_PREFS:       'tv_config_prefs_v1',
     EQUIPE_JORNALISMO:  'tv_equipe_jornalismo_v3',
     SUPABASE_URL:       'tv_supabase_url',
-    SUPABASE_KEY:       'tv_supabase_key'
+    SUPABASE_KEY:       'tv_supabase_key',
+    AUTH_TOKEN:         'tv_auth_access_token_v1',
+    AUTH_EXPIRES:       'tv_auth_expires_at_v1'
   });
 
   /* ─── 1. Camada de Segurança (XSS, Sanitização DOM, URLs e Impressão Segura) ─── */
@@ -124,9 +126,7 @@
     openSafePrintWindow: function (htmlDoc, autoPrintDelayMs) {
       var w = window.open('', '_blank');
       if (!w) {
-        if (typeof window.mostrarToast === 'function') {
-          window.mostrarToast('Pop-up Bloqueado', 'Permita pop-ups no navegador para visualizar e salvar o PDF.', 'warning');
-        }
+        notify('Pop-up Bloqueado', 'Permita pop-ups no navegador para visualizar e salvar o PDF.', 'warning');
         return null;
       }
       try { w.opener = null; } catch (e) {}
@@ -207,8 +207,49 @@
         localStorage.setItem(key, JSON.stringify(val));
         return true;
       } catch (e) {
+        /* Fallback defensivo contra QuotaExceededError removendo dataUrls pesados em anexos */
+        try {
+          if (Array.isArray(val)) {
+            var slim = Storage.stripHeavyMediaForCache(val);
+            localStorage.setItem(key, JSON.stringify(slim));
+            return true;
+          }
+        } catch (e2) {}
         return false;
       }
+    },
+    stripHeavyMediaForCache: function (list) {
+      if (!Array.isArray(list)) return list;
+      var stripAnx = function (arr) {
+        if (!Array.isArray(arr)) return arr;
+        return arr.map(function (a) {
+          if (!a || typeof a !== 'object') return a;
+          var copy = Object.assign({}, a);
+          delete copy.fileObj;
+          if (copy.dataUrl && String(copy.dataUrl).length > 8192) {
+            delete copy.dataUrl;
+          }
+          return copy;
+        });
+      };
+      return list.map(function (item) {
+        if (!item || typeof item !== 'object') return item;
+        var clone = Object.assign({}, item);
+        if (Array.isArray(clone.anexos)) clone.anexos = stripAnx(clone.anexos);
+        if (clone.resolucao && typeof clone.resolucao === 'object') {
+          clone.resolucao = Object.assign({}, clone.resolucao);
+          if (Array.isArray(clone.resolucao.anexos)) {
+            clone.resolucao.anexos = stripAnx(clone.resolucao.anexos);
+          }
+        }
+        if (clone.dadosRecebimento && typeof clone.dadosRecebimento === 'object') {
+          clone.dadosRecebimento = Object.assign({}, clone.dadosRecebimento);
+          if (Array.isArray(clone.dadosRecebimento.anexos)) {
+            clone.dadosRecebimento.anexos = stripAnx(clone.dadosRecebimento.anexos);
+          }
+        }
+        return clone;
+      });
     },
     remove: function (key) {
       try {
@@ -260,12 +301,47 @@
     getUserCargo: function () {
       return Storage.getText(KEYS.USER_CARGO, 'Técnico de Operações').trim();
     },
+    getPracaAtual: function () {
+      var salva = Storage.getText(KEYS.PRACA, '');
+      if (salva === 'Juiz de Fora' || salva === 'Uberlândia' || salva === 'Uberlandia') {
+        return salva === 'Uberlandia' ? 'Uberlândia' : salva;
+      }
+      return 'Juiz de Fora';
+    },
+    getAccessToken: function () {
+      var token = Storage.getText(KEYS.AUTH_TOKEN, '').trim();
+      if (!token) return '';
+      var expRaw = Number(Storage.getText(KEYS.AUTH_EXPIRES, '0'));
+      if (expRaw > 0 && Date.now() >= (expRaw - 30000)) {
+        Storage.remove(KEYS.AUTH_TOKEN);
+        Storage.remove(KEYS.AUTH_EXPIRES);
+        return '';
+      }
+      return token;
+    },
+    setAccessToken: function (token, expiresAtMs) {
+      if (!token) {
+        Storage.remove(KEYS.AUTH_TOKEN);
+        Storage.remove(KEYS.AUTH_EXPIRES);
+        return;
+      }
+      Storage.setText(KEYS.AUTH_TOKEN, String(token).trim());
+      if (expiresAtMs && Number(expiresAtMs) > 0) {
+        Storage.setText(KEYS.AUTH_EXPIRES, String(Number(expiresAtMs)));
+      } else {
+        Storage.remove(KEYS.AUTH_EXPIRES);
+      }
+    },
+    clearAccessToken: function () {
+      Storage.remove(KEYS.AUTH_TOKEN);
+      Storage.remove(KEYS.AUTH_EXPIRES);
+    },
     hasRole: function (allowedRoles, actionLabel, silent) {
       var currentTag = Session.getUserTag();
       var list = Array.isArray(allowedRoles) ? allowedRoles : ['TI/ADM', 'Gestor'];
       var ok = list.some(function (r) { return String(r).toLowerCase() === currentTag.toLowerCase(); });
-      if (!ok && !silent && typeof window.mostrarToast === 'function') {
-        window.mostrarToast(
+      if (!ok && !silent) {
+        notify(
           'Permissão Restrita',
           'A ação "' + (actionLabel || 'solicitada') + '" requer perfil ' + list.join(' ou ') + ' (seu perfil: ' + currentTag + ').',
           'warning'
@@ -279,6 +355,8 @@
       Storage.remove(KEYS.USER_TAG);
       Storage.remove(KEYS.USER_CARGO);
       Storage.remove(KEYS.TURNO_ATIVO);
+      Storage.remove(KEYS.AUTH_TOKEN);
+      Storage.remove(KEYS.AUTH_EXPIRES);
       Store.operadorUuidAtual = null;
       window._operadorLoginPendente = null;
     }
@@ -424,6 +502,247 @@
     return (safeOut && safeOut.indexOf('https://') === 0) ? safeOut : '';
   }
 
+  /* ─── 8. Utilitários Puros de Data, Prioridade, Agrupamento e UI ─── */
+  function formatDataHoraLocal(dateInput) {
+    var d = (dateInput && (typeof dateInput === 'number' || typeof dateInput === 'string' || dateInput instanceof Date))
+      ? new Date(dateInput)
+      : new Date();
+    if (isNaN(d.getTime())) d = new Date();
+    var p2 = function (n) { return n < 10 ? '0' + n : String(n); };
+    return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+  }
+
+  function prioLine(prio) { return prio === 'Alta' ? 'pl-r' : prio === 'Média' ? 'pl-y' : 'pl-g'; }
+  function tagClass(prio) { return prio === 'Alta' ? 'tag-r' : prio === 'Média' ? 'tag-y' : 'tag-g'; }
+
+  function isOcorrenciaVencida(oc) {
+    if (!oc || oc.status !== 'aberta') return false;
+    if (Array.isArray(oc.tags) && oc.tags.indexOf('Atrasada') !== -1) return true;
+    if (oc.prazo) {
+      var parts = String(oc.prazo).split(':');
+      if (parts.length === 2) {
+        var now = new Date();
+        var pTime = new Date();
+        pTime.setHours(parseInt(parts[0], 10), parseInt(parts[1], 10), 0, 0);
+        if (now > pTime) return true;
+      }
+    }
+    return false;
+  }
+
+  function isOcorrenciaDiaAnterior(oc) {
+    if (!oc || !oc.criado) return false;
+    var dataOc = new Date(Number(oc.criado) || oc.criado);
+    if (isNaN(dataOc.getTime())) return false;
+    var hoje = new Date();
+    var diaOc = new Date(dataOc.getFullYear(), dataOc.getMonth(), dataOc.getDate());
+    var diaHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
+    return diaOc < diaHoje;
+  }
+
+  function isOcorrenciaNova(oc) {
+    if (!oc || !oc.criado) return false;
+    var timestampCriacao = Number(oc.criado) || oc.criado;
+    if (isNaN(timestampCriacao)) return false;
+    var diffHoras = (Date.now() - timestampCriacao) / (1000 * 60 * 60);
+    return diffHoras >= 0 && diffHoras < 24;
+  }
+
+  function parseDataSegura(val) {
+    if (!val) return null;
+    if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
+    if (typeof val === 'number') {
+      var dNum = new Date(val);
+      return isNaN(dNum.getTime()) ? null : dNum;
+    }
+    if (typeof val === 'string') {
+      var s = val.trim();
+      if (!s) return null;
+      if (/^\d+$/.test(s)) {
+        var dTs = new Date(Number(s));
+        return isNaN(dTs.getTime()) ? null : dTs;
+      }
+      var mBr = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[\s·]+(\d{2}):(\d{2}))?/);
+      if (mBr) {
+        var dBr = new Date(parseInt(mBr[3], 10), parseInt(mBr[2], 10) - 1, parseInt(mBr[1], 10), parseInt(mBr[4] || '0', 10), parseInt(mBr[5] || '0', 10), 0);
+        return isNaN(dBr.getTime()) ? null : dBr;
+      }
+      var dIso = new Date(s.replace(' ', 'T'));
+      if (!isNaN(dIso.getTime())) return dIso;
+    }
+    return null;
+  }
+
+  function formatarDataHoraBR(val, fallback) {
+    var d = parseDataSegura(val);
+    if (!d) return (fallback !== undefined ? fallback : (typeof val === 'string' ? val : ''));
+    var p2 = function (n) { return n < 10 ? '0' + n : String(n); };
+    return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' · ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+  }
+
+  function formatarTempoEmAberto(oc) {
+    if (!oc || oc.status !== 'aberta') return null;
+    var d = parseDataSegura(oc.criado || oc.dataCriacao);
+    if (!d) return null;
+    var diffMs = Math.max(0, Date.now() - d.getTime());
+    var diffMin = Math.floor(diffMs / 60000);
+    var diffHoras = Math.floor(diffMs / 3600000);
+    var diffDias = Math.floor(diffHoras / 24);
+    var label = '';
+    if (diffHoras < 1) {
+      label = 'Aberta há ' + Math.max(1, diffMin) + ' min';
+    } else if (diffHoras < 24) {
+      label = 'Aberta há ' + diffHoras + 'h';
+    } else if (diffDias < 7) {
+      var remH = diffHoras % 24;
+      label = 'Aberta há ' + diffDias + 'd' + (remH > 0 ? (' ' + remH + 'h') : '');
+    } else {
+      label = 'Aberta há ' + diffDias + 'd';
+    }
+    var vencida = isOcorrenciaVencida(oc);
+    if (vencida || diffHoras >= 48) {
+      return { label: label, color: '#B91C1C', bg: '#FEF2F2', border: '#FECACA', level: 'high' };
+    }
+    if (diffHoras >= 12) {
+      return { label: label, color: '#B45309', bg: '#FFFBEB', border: '#FDE68A', level: 'med' };
+    }
+    return { label: label, color: '#1D4ED8', bg: '#EFF6FF', border: '#BFDBFE', level: 'low' };
+  }
+
+  function formatDataRelativa(timestampOrStr) {
+    var dateObj = parseDataSegura(timestampOrStr);
+    if (!dateObj) return '';
+    var now = new Date();
+    var hojeZero = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var itemZero = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()).getTime();
+    var diffDays = Math.round((hojeZero - itemZero) / (1000 * 60 * 60 * 24));
+    var p2 = function (n) { return n < 10 ? '0' + n : String(n); };
+    var horaStr = p2(dateObj.getHours()) + ':' + p2(dateObj.getMinutes());
+    if (diffDays === 0) return 'Hoje · ' + horaStr;
+    if (diffDays === 1) return 'Ontem · ' + horaStr;
+    return p2(dateObj.getDate()) + '/' + p2(dateObj.getMonth() + 1) + '/' + dateObj.getFullYear() + ' · ' + horaStr;
+  }
+
+  function agruparPorDias(itens, fnData) {
+    var now = new Date();
+    var hojeZero = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var grupos = { hoje: [], ontem: [], anteriores: [] };
+    (itens || []).forEach(function (item) {
+      var valData = fnData ? fnData(item) : (item.criado || item.dataCriacao || item.dataExclusao);
+      var dParsed = parseDataSegura(valData);
+      var ts = dParsed ? dParsed.getTime() : Date.now();
+      var d = new Date(ts);
+      var itemZero = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+      var diffDays = Math.round((hojeZero - itemZero) / (1000 * 60 * 60 * 24));
+      if (diffDays <= 0) grupos.hoje.push(item);
+      else if (diffDays === 1) grupos.ontem.push(item);
+      else grupos.anteriores.push(item);
+    });
+    return [
+      { key: 'hoje', titulo: 'Hoje', icone: 'calendar', items: grupos.hoje },
+      { key: 'ontem', titulo: 'Ontem', icone: 'history', items: grupos.ontem },
+      { key: 'anteriores', titulo: 'Dias Anteriores', icone: 'archive', items: grupos.anteriores }
+    ];
+  }
+
+  function renderSecoesComCards(secoes, fnRenderCard) {
+    var html = '';
+    (secoes || []).forEach(function (sec) {
+      if (sec.items && sec.items.length > 0) {
+        html +=
+          '<div class="oc-section-header" style="margin-top:14px;margin-bottom:10px;">' +
+            '<span class="oc-section-title"><i data-lucide="' + Security.escapeHTML(sec.icone) + '" style="width:13px;height:13px;stroke-width:2.2;"></i> ' + Security.escapeHTML(sec.titulo) + '</span>' +
+            '<span class="oc-section-count">' + sec.items.length + '</span>' +
+            '<div class="oc-section-line"></div>' +
+          '</div>' +
+          sec.items.map(fnRenderCard).join('');
+      }
+    });
+    return html;
+  }
+
+  var Utils = {
+    formatDataHoraLocal: formatDataHoraLocal,
+    prioLine: prioLine,
+    tagClass: tagClass,
+    isOcorrenciaVencida: isOcorrenciaVencida,
+    isOcorrenciaDiaAnterior: isOcorrenciaDiaAnterior,
+    isOcorrenciaNova: isOcorrenciaNova,
+    parseDataSegura: parseDataSegura,
+    formatarDataHoraBR: formatarDataHoraBR,
+    formatarTempoEmAberto: formatarTempoEmAberto,
+    formatDataRelativa: formatDataRelativa,
+    agruparPorDias: agruparPorDias,
+    renderSecoesComCards: renderSecoesComCards
+  };
+
+  /* ─── 9. Helpers Desacoplados de UI (Ícones Coalescidos, Autosave, Toast & Render) ─── */
+  var _iconRafId = null;
+  var _iconFullNeeded = false;
+  var _iconRoots = [];
+  var _autosaveTimers = {};
+
+  function flushIcons() {
+    _iconRafId = null;
+    if (typeof window.lucide === 'undefined' || typeof window.lucide.createIcons !== 'function') {
+      _iconFullNeeded = false;
+      _iconRoots = [];
+      return;
+    }
+    try {
+      if (_iconFullNeeded || _iconRoots.length === 0) {
+        window.lucide.createIcons();
+      } else {
+        var uniqueRoots = _iconRoots.slice();
+        uniqueRoots.forEach(function (root) {
+          if (root && root.isConnected) {
+            try {
+              window.lucide.createIcons({ root: root });
+            } catch (eScoped) {
+              window.lucide.createIcons();
+            }
+          }
+        });
+      }
+    } catch (e) {}
+    _iconFullNeeded = false;
+    _iconRoots = [];
+  }
+
+  var UI = {
+    refreshIcons: function (rootEl) {
+      if (rootEl && rootEl.nodeType === 1) {
+        if (_iconRoots.indexOf(rootEl) === -1) _iconRoots.push(rootEl);
+      } else {
+        _iconFullNeeded = true;
+      }
+      if (!_iconRafId) {
+        var sched = typeof window.requestAnimationFrame === 'function'
+          ? window.requestAnimationFrame
+          : function (fn) { return setTimeout(fn, 16); };
+        _iconRafId = sched(flushIcons);
+      }
+    },
+    registrarAutosaveListener: function (pageId, salvarFn) {
+      var page = document.getElementById(pageId);
+      if (!page || typeof salvarFn !== 'function') return;
+      function acao() {
+        clearTimeout(_autosaveTimers[pageId]);
+        _autosaveTimers[pageId] = setTimeout(function () { salvarFn(true); }, 500);
+      }
+      page.addEventListener('input', acao);
+      page.addEventListener('change', acao);
+    }
+  };
+
+  function notify(titulo, mensagem, tipo) {
+    EventBus.emit('ui:toast', { titulo: titulo, mensagem: mensagem, tipo: tipo || 'info' });
+  }
+
+  function requestRender(force) {
+    EventBus.emit('app:render', { force: !!force });
+  }
+
   var TVApp = {
     KEYS: KEYS,
     Security: Security,
@@ -432,6 +751,10 @@
     EventBus: EventBus,
     Session: Session,
     Store: Store,
+    Utils: Utils,
+    UI: UI,
+    notify: notify,
+    requestRender: requestRender,
     getEmailRelayUrl: getEmailRelayUrl,
     registerModule: registerModule,
     boot: boot
@@ -448,4 +771,17 @@
   window.obterTagPerfilAtual = Session.getUserTag;
   window.verificarPermissaoPerfil = Session.hasRole;
   window.getUsuarioAtual = Session.getUserName;
+  window.formatDataHoraLocal = formatDataHoraLocal;
+  window.prioLine = prioLine;
+  window.tagClass = tagClass;
+  window.isOcorrenciaVencida = isOcorrenciaVencida;
+  window.isOcorrenciaDiaAnterior = isOcorrenciaDiaAnterior;
+  window.isOcorrenciaNova = isOcorrenciaNova;
+  window.parseDataSegura = parseDataSegura;
+  window.formatarDataHoraBR = formatarDataHoraBR;
+  window.formatarTempoEmAberto = formatarTempoEmAberto;
+  window.formatDataRelativa = formatDataRelativa;
+  window.agruparPorDias = agruparPorDias;
+  window.renderSecoesComCards = renderSecoesComCards;
+  window.registrarAutosaveListener = UI.registrarAutosaveListener;
 })(window, document);

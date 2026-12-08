@@ -241,7 +241,7 @@
         });
         if (typeof window.save === 'function') window.save(Store.ocorrencias);
         if (typeof window.saveHistorico === 'function') window.saveHistorico(Store.historicoSeedData);
-        if (typeof window.renderAll === 'function') window.renderAll();
+        app.requestRender(false);
         if (typeof window.mostrarToast === 'function') {
           window.mostrarToast('Movida para a Lixeira', '"' + titulo + '" ficará disponível na Lixeira por 7 dias.', 'info');
         }
@@ -283,7 +283,7 @@
       }
       saveLixeira((Store.lixeiraData || []).filter(function (i) { return i.id !== id; }));
       excluirItemLixeiraNuvem(id);
-      if (typeof window.renderAll === 'function') window.renderAll();
+      app.requestRender(false);
       if (typeof window.mostrarToast === 'function') {
         window.mostrarToast('Item Restaurado', '"' + (item.titulo || 'Item') + '" foi restaurado com sucesso.', 'success');
       }
@@ -302,7 +302,7 @@
             '<p style="color:var(--txt);font-size:14px;font-weight:600;">A lixeira está vazia</p>' +
             '<p style="color:var(--muted);font-size:12px;margin-top:3px;">Ocorrências excluídas ficam retidas aqui por 7 dias antes da exclusão definitiva.</p>' +
           '</div>';
-        if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+        if (app.UI) app.UI.refreshIcons(container);
         return;
       }
       var agora = Date.now();
@@ -347,7 +347,7 @@
       }
       var secoes = window.agruparPorDias(listaDaPraca, function (item) { return item.dataExclusao; });
       container.innerHTML = window.renderSecoesComCards(secoes, renderCardLixeiraHTML);
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(container);
     }
     window.renderLixeira = renderLixeira;
 
@@ -486,7 +486,7 @@
       });
       sincronizarOcorrenciaNoHistorico(list[idx]);
       if (typeof window.save === 'function') window.save(list, list[idx], false);
-      if (typeof window.renderAll === 'function') window.renderAll(true);
+      app.requestRender(true);
       if (typeof window.mostrarToast === 'function') {
         window.mostrarToast('Check de Turno Registrado', 'Estabilidade validada neste turno por ' + usuario + '.', 'success');
       }
@@ -544,7 +544,7 @@
       });
       sincronizarOcorrenciaNoHistorico(list[idx]);
       if (typeof window.save === 'function') window.save(list, list[idx], false);
-      if (typeof window.renderAll === 'function') window.renderAll(true);
+      app.requestRender(true);
       if (typeof window.mostrarToast === 'function') {
         window.mostrarToast(
           'Observação Concluída',
@@ -610,7 +610,7 @@
       });
       sincronizarOcorrenciaNoHistorico(list[idx]);
       if (typeof window.save === 'function') window.save(list, list[idx], false);
-      if (typeof window.renderAll === 'function') window.renderAll(true);
+      app.requestRender(true);
       if (typeof window.mostrarToast === 'function') {
         window.mostrarToast('Voltou a Falhar (Reaberta)', '"' + (oc.titulo || 'Ocorrência') + '" voltou para Ocorrências Abertas marcada como Reincidente.', 'warning');
       }
@@ -646,7 +646,7 @@
             '<p style="color:var(--txt);font-size:14px;font-weight:600;">Nenhuma observação ativa</p>' +
             '<p style="color:var(--muted);font-size:12px;margin-top:3px;">Clique em <strong>Nova Observação</strong> acima ou envie uma ocorrência pela opção \'Resolvido (Em Observação)\' para acompanhar entre turnos.</p>' +
           '</div>';
-        if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+        if (app.UI) app.UI.refreshIcons(container);
         return;
       }
       function renderCardArquivadoHTML(oc) {
@@ -873,7 +873,7 @@
       sincronizarOcorrenciaNoHistorico(list[idx]);
       if (typeof window.save === 'function') window.save(list, list[idx], false);
       if (typeof window.fecharPopup === 'function') window.fecharPopup('popup-resolver');
-      if (typeof window.renderAll === 'function') window.renderAll(true);
+      app.requestRender(true);
       Store.resolverAtualId = null;
       if (typeof window.mostrarToast === 'function') {
         if (isParcial) {

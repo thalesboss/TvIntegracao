@@ -5,139 +5,19 @@
     var Security       = app.Security;
     var Markers        = app.Markers;
     var Session        = app.Session;
+    var Utils          = app.Utils;
     var escapeHTML     = Security.escapeHTML;
     var escapeJSString = Security.escapeJSString;
     var sanitizeIdAttr = Security.sanitizeIdAttr;
 
-    function formatDataHoraLocal(dateInput) {
-      var d = (dateInput && (typeof dateInput === 'number' || typeof dateInput === 'string' || dateInput instanceof Date))
-        ? new Date(dateInput)
-        : new Date();
-      if (isNaN(d.getTime())) d = new Date();
-      var p2 = function (n) { return n < 10 ? '0' + n : String(n); };
-      return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
-    }
-    window.formatDataHoraLocal = formatDataHoraLocal;
-
-    function prioLine(prio) { return prio === 'Alta' ? 'pl-r' : prio === 'Média' ? 'pl-y' : 'pl-g'; }
-    function tagClass(prio) { return prio === 'Alta' ? 'tag-r' : prio === 'Média' ? 'tag-y' : 'tag-g'; }
-    window.prioLine = prioLine;
-    window.tagClass = tagClass;
-
-    function isOcorrenciaVencida(oc) {
-      if (!oc || oc.status !== 'aberta') return false;
-      if (Array.isArray(oc.tags) && oc.tags.indexOf('Atrasada') !== -1) return true;
-      if (oc.prazo) {
-        var parts = String(oc.prazo).split(':');
-        if (parts.length === 2) {
-          var now = new Date();
-          var pTime = new Date();
-          pTime.setHours(parseInt(parts[0], 10), parseInt(parts[1], 10), 0, 0);
-          if (now > pTime) return true;
-        }
-      }
-      return false;
-    }
-    window.isOcorrenciaVencida = isOcorrenciaVencida;
-
-    function isOcorrenciaDiaAnterior(oc) {
-      if (!oc || !oc.criado) return false;
-      var dataOc = new Date(Number(oc.criado) || oc.criado);
-      if (isNaN(dataOc.getTime())) return false;
-      var hoje = new Date();
-      var diaOc = new Date(dataOc.getFullYear(), dataOc.getMonth(), dataOc.getDate());
-      var diaHoje = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate());
-      return diaOc < diaHoje;
-    }
-    window.isOcorrenciaDiaAnterior = isOcorrenciaDiaAnterior;
-
-    function isOcorrenciaNova(oc) {
-      if (!oc || !oc.criado) return false;
-      var timestampCriacao = Number(oc.criado) || oc.criado;
-      if (isNaN(timestampCriacao)) return false;
-      var diffHoras = (Date.now() - timestampCriacao) / (1000 * 60 * 60);
-      return diffHoras >= 0 && diffHoras < 24;
-    }
-    window.isOcorrenciaNova = isOcorrenciaNova;
-
-    function parseDataSegura(val) {
-      if (!val) return null;
-      if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
-      if (typeof val === 'number') {
-        var dNum = new Date(val);
-        return isNaN(dNum.getTime()) ? null : dNum;
-      }
-      if (typeof val === 'string') {
-        var s = val.trim();
-        if (!s) return null;
-        if (/^\d+$/.test(s)) {
-          var dTs = new Date(Number(s));
-          return isNaN(dTs.getTime()) ? null : dTs;
-        }
-        var mBr = s.match(/^(\d{2})\/(\d{2})\/(\d{4})(?:[\s·]+(\d{2}):(\d{2}))?/);
-        if (mBr) {
-          var dBr = new Date(parseInt(mBr[3], 10), parseInt(mBr[2], 10) - 1, parseInt(mBr[1], 10), parseInt(mBr[4] || '0', 10), parseInt(mBr[5] || '0', 10), 0);
-          return isNaN(dBr.getTime()) ? null : dBr;
-        }
-        var dIso = new Date(s.replace(' ', 'T'));
-        if (!isNaN(dIso.getTime())) return dIso;
-      }
-      return null;
-    }
-    window.parseDataSegura = parseDataSegura;
-
-    function formatarDataHoraBR(val, fallback) {
-      var d = parseDataSegura(val);
-      if (!d) return (fallback !== undefined ? fallback : (typeof val === 'string' ? val : ''));
-      var p2 = function (n) { return n < 10 ? '0' + n : String(n); };
-      return p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear() + ' · ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
-    }
-    window.formatarDataHoraBR = formatarDataHoraBR;
-
-    function formatarTempoEmAberto(oc) {
-      if (!oc || oc.status !== 'aberta') return null;
-      var d = parseDataSegura(oc.criado || oc.dataCriacao);
-      if (!d) return null;
-      var diffMs = Math.max(0, Date.now() - d.getTime());
-      var diffMin = Math.floor(diffMs / 60000);
-      var diffHoras = Math.floor(diffMs / 3600000);
-      var diffDias = Math.floor(diffHoras / 24);
-      var label = '';
-      if (diffHoras < 1) {
-        label = 'Aberta há ' + Math.max(1, diffMin) + ' min';
-      } else if (diffHoras < 24) {
-        label = 'Aberta há ' + diffHoras + 'h';
-      } else if (diffDias < 7) {
-        var remH = diffHoras % 24;
-        label = 'Aberta há ' + diffDias + 'd' + (remH > 0 ? (' ' + remH + 'h') : '');
-      } else {
-        label = 'Aberta há ' + diffDias + 'd';
-      }
-      var vencida = isOcorrenciaVencida(oc);
-      if (vencida || diffHoras >= 48) {
-        return { label: label, color: '#B91C1C', bg: '#FEF2F2', border: '#FECACA', level: 'high' };
-      }
-      if (diffHoras >= 12) {
-        return { label: label, color: '#B45309', bg: '#FFFBEB', border: '#FDE68A', level: 'med' };
-      }
-      return { label: label, color: '#1D4ED8', bg: '#EFF6FF', border: '#BFDBFE', level: 'low' };
-    }
-    window.formatarTempoEmAberto = formatarTempoEmAberto;
-
-    function formatDataRelativa(timestampOrStr) {
-      var dateObj = parseDataSegura(timestampOrStr);
-      if (!dateObj) return '';
-      var now = new Date();
-      var hojeZero = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      var itemZero = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate()).getTime();
-      var diffDays = Math.round((hojeZero - itemZero) / (1000 * 60 * 60 * 24));
-      var p2 = function (n) { return n < 10 ? '0' + n : String(n); };
-      var horaStr = p2(dateObj.getHours()) + ':' + p2(dateObj.getMinutes());
-      if (diffDays === 0) return 'Hoje · ' + horaStr;
-      if (diffDays === 1) return 'Ontem · ' + horaStr;
-      return p2(dateObj.getDate()) + '/' + p2(dateObj.getMonth() + 1) + '/' + dateObj.getFullYear() + ' · ' + horaStr;
-    }
-    window.formatDataRelativa = formatDataRelativa;
+    var prioLine              = Utils.prioLine;
+    var tagClass              = Utils.tagClass;
+    var isOcorrenciaVencida   = Utils.isOcorrenciaVencida;
+    var isOcorrenciaNova      = Utils.isOcorrenciaNova;
+    var formatarTempoEmAberto = Utils.formatarTempoEmAberto;
+    var formatDataRelativa    = Utils.formatDataRelativa;
+    var agruparPorDias        = Utils.agruparPorDias;
+    var renderSecoesComCards  = Utils.renderSecoesComCards;
 
     var filtroOcorrenciasAtivo = 'todas';
     window.setFiltroOcorrenciasAtivo = function (val) {
@@ -161,7 +41,7 @@
         container.innerHTML =
           '<p style="color:var(--muted);font-size:13px;text-align:center;padding:28px 0;">' +
           'Nenhuma ocorrência encontrada para o filtro selecionado.</p>';
-        if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+        if (app.UI) app.UI.refreshIcons(container);
         return;
       }
       var secoes = agruparPorDias(lista, function (oc) { return oc.criado || oc.dataCriacao; });
@@ -242,49 +122,9 @@
       }
 
       container.innerHTML = renderSecoesComCards(secoes, renderCardHTML);
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(container);
     }
     window.renderCards = renderCards;
-
-    function agruparPorDias(itens, fnData) {
-      var now = new Date();
-      var hojeZero = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      var grupos = { hoje: [], ontem: [], anteriores: [] };
-      (itens || []).forEach(function (item) {
-        var valData = fnData ? fnData(item) : (item.criado || item.dataCriacao || item.dataExclusao);
-        var dParsed = parseDataSegura(valData);
-        var ts = dParsed ? dParsed.getTime() : Date.now();
-        var d = new Date(ts);
-        var itemZero = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-        var diffDays = Math.round((hojeZero - itemZero) / (1000 * 60 * 60 * 24));
-        if (diffDays <= 0) grupos.hoje.push(item);
-        else if (diffDays === 1) grupos.ontem.push(item);
-        else grupos.anteriores.push(item);
-      });
-      return [
-        { key: 'hoje', titulo: 'Hoje', icone: 'calendar', items: grupos.hoje },
-        { key: 'ontem', titulo: 'Ontem', icone: 'history', items: grupos.ontem },
-        { key: 'anteriores', titulo: 'Dias Anteriores', icone: 'archive', items: grupos.anteriores }
-      ];
-    }
-    window.agruparPorDias = agruparPorDias;
-
-    function renderSecoesComCards(secoes, fnRenderCard) {
-      var html = '';
-      (secoes || []).forEach(function (sec) {
-        if (sec.items && sec.items.length > 0) {
-          html +=
-            '<div class="oc-section-header" style="margin-top:14px;margin-bottom:10px;">' +
-              '<span class="oc-section-title"><i data-lucide="' + escapeHTML(sec.icone) + '" style="width:13px;height:13px;stroke-width:2.2;"></i> ' + escapeHTML(sec.titulo) + '</span>' +
-              '<span class="oc-section-count">' + sec.items.length + '</span>' +
-              '<div class="oc-section-line"></div>' +
-            '</div>' +
-            sec.items.map(fnRenderCard).join('');
-        }
-      });
-      return html;
-    }
-    window.renderSecoesComCards = renderSecoesComCards;
 
     function renderAside(containerId) {
       var container = document.getElementById(containerId);

@@ -37,6 +37,7 @@ CSS_FILES = [
     'quicklook.css',
     'checklist.css',
     'ronda.css',
+    'equipamentos.css',
 ]
 
 JS_FILES = [

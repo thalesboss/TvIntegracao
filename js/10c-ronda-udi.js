@@ -249,7 +249,7 @@
         window.saveHistorico(novaListaHist, novoRelatorio);
       }
       Storage.remove(RONDA_DRAFT_KEY);
-      if (typeof window.renderAll === 'function') window.renderAll(true);
+      app.requestRender(true);
       if (typeof window.mostrarToast === 'function') {
         window.mostrarToast('Relatório Registrado', 'Relatório Diário de Tecnologia UDI gravado no Histórico com sucesso!', 'success');
       }

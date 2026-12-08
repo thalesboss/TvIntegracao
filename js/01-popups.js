@@ -2,16 +2,21 @@
   'use strict';
 
   var Security = TVApp.Security;
+  var _popupZCounter = 900;
 
   function abrirPopup(id) {
     var el = document.getElementById(id);
     if (el) {
+      if (id !== 'popup-quicklook') {
+        _popupZCounter = (_popupZCounter >= 8900) ? 901 : (_popupZCounter + 1);
+        el.style.zIndex = String(_popupZCounter);
+      }
       el.removeAttribute('hidden');
       el.style.setProperty('display', 'flex', 'important');
       el.style.pointerEvents = 'auto';
     }
-    if ((id === 'popup-nova-oc' || id === 'popup-editar-oc') && typeof window.atualizarSelectEquipamentosNovaOc === 'function') {
-      window.atualizarSelectEquipamentosNovaOc();
+    if (TVApp && TVApp.EventBus) {
+      TVApp.EventBus.emit('popup:opened', { id: id });
     }
     if (id === 'popup-entrada' && typeof window.inicializarSeletorTurnoEntrada === 'function') {
       window.inicializarSeletorTurnoEntrada();
@@ -28,7 +33,10 @@
       el.setAttribute('hidden', '');
       el.style.setProperty('display', 'none', 'important');
       el.style.pointerEvents = 'none';
+      if (id !== 'popup-quicklook') el.style.zIndex = '';
     }
+    var abertos = document.querySelectorAll('.overlay:not([hidden])');
+    if (!abertos || abertos.length === 0) _popupZCounter = 900;
     if (TVApp && TVApp.EventBus) {
       TVApp.EventBus.emit('popup:closed', { id: id });
     }
@@ -46,8 +54,8 @@
   function iniciarSessao() {
     var chk = document.getElementById('chk-entrada');
     if (!chk || !chk.checked) {
-      if (typeof window.mostrarToast === 'function') {
-        window.mostrarToast('Atenção', 'Por favor, marque a caixa confirmando que leu as orientações antes de iniciar.', 'warning');
+      if (TVApp && typeof TVApp.notify === 'function') {
+        TVApp.notify('Atenção', 'Por favor, marque a caixa confirmando que leu as orientações antes de iniciar.', 'warning');
       }
       return;
     }
@@ -55,8 +63,8 @@
     if (typeof window.salvarTurnoSessaoAtual === 'function') {
       window.salvarTurnoSessaoAtual();
     }
-    if (typeof window.lucide !== 'undefined') {
-      window.lucide.createIcons();
+    if (TVApp && TVApp.UI) {
+      TVApp.UI.refreshIcons();
     }
   }
 
@@ -75,9 +83,17 @@
       dlBtn.download = nome || 'imagem_anexa';
     }
     abrirPopup('popup-quicklook');
-    if (typeof window.lucide !== 'undefined') {
-      window.lucide.createIcons();
+    if (TVApp && TVApp.UI) {
+      TVApp.UI.refreshIcons(document.getElementById('popup-quicklook'));
     }
+  }
+
+  if (TVApp && TVApp.EventBus) {
+    TVApp.EventBus.on('ui:quicklook', function (payload) {
+      if (payload && payload.src) {
+        abrirQuickLook(payload.src, payload.name || payload.nome || 'Imagem');
+      }
+    });
   }
 
   function fecharQuickLook() {

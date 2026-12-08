@@ -1023,7 +1023,9 @@
             to: listaDestValidos.join(', '),
             subject: String(assuntoFinal || '').slice(0, 220),
             html: htmlSanitizado,
-            senderName: usuarioAtual
+            senderName: usuarioAtual,
+            senderEmail: Session.getUserEmail(),
+            sessionToken: (Session && typeof Session.getAccessToken === 'function') ? Session.getAccessToken() : ''
           })
         }).catch(function(err) {
           console.warn('Aviso no disparo de e-mail CTRS:', err);
@@ -1275,7 +1277,7 @@
     }
     if (typeof window.fecharPopup === 'function') window.fecharPopup('popup-enviar-relatorio-ctrs');
     limparFormularioCTRS(false);
-    if (typeof window.renderAll === 'function') window.renderAll();
+    app.requestRender(false);
     if (novasOcorrenciasCriadas > 0) {
       if (typeof window.adicionarNotificacao === 'function') {
         window.adicionarNotificacao('Relatório Enviado (Ocorrência Criada)', 'Relatório enviado para ' + destinatario + ' e ' + novasOcorrenciasCriadas + ' ocorrência(s) gerada(s) no Dashboard.', 'warning');
@@ -1288,8 +1290,8 @@
   }
   window.confirmarEnvioRelatorioCTRS = confirmarEnvioRelatorioCTRS;
 
-  if (typeof window.registrarAutosaveListener === 'function') {
-    window.registrarAutosaveListener('page-ctrs', salvarRascunhoRelatorioTV);
+  if (app.UI && typeof app.UI.registrarAutosaveListener === 'function') {
+    app.UI.registrarAutosaveListener('page-ctrs', salvarRascunhoRelatorioTV);
   }
   EventBus.on('cloud:sync', sincronizarEquipeNuvem);
   });

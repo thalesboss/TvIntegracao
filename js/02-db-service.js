@@ -135,22 +135,24 @@
 
     /* ─── Resolução de Credenciais da Estação ─── */
     var envConfig = window.ENV_CONFIG || {};
+    var envAnonKey = envConfig.SUPABASE_ANON_KEY || envConfig.SUPABASE_KEY || '';
     var initialUrl = (envConfig.SUPABASE_URL && envConfig.SUPABASE_URL.indexOf('seu-projeto') === -1)
       ? envConfig.SUPABASE_URL
       : Storage.getText(KEYS.SUPABASE_URL, '');
-    var initialKey = (envConfig.SUPABASE_ANON_KEY && envConfig.SUPABASE_ANON_KEY.indexOf('sua-chave') === -1)
-      ? envConfig.SUPABASE_ANON_KEY
+    var initialKey = (envAnonKey && envAnonKey.indexOf('sua-chave') === -1)
+      ? envAnonKey
       : Storage.getText(KEYS.SUPABASE_KEY, '');
 
     function getDBCredentials() {
       var url = (DBService && DBService.url) ? DBService.url : Storage.getText(KEYS.SUPABASE_URL, '');
       var key = (DBService && DBService.key) ? DBService.key : Storage.getText(KEYS.SUPABASE_KEY, '');
       var cfg = window.ENV_CONFIG || {};
+      var cfgKey = cfg.SUPABASE_ANON_KEY || cfg.SUPABASE_KEY || '';
       if ((!url || url.indexOf('seu-projeto') !== -1) && cfg.SUPABASE_URL && cfg.SUPABASE_URL.indexOf('seu-projeto') === -1) {
         url = cfg.SUPABASE_URL;
       }
-      if ((!key || key.indexOf('sua-chave') !== -1) && cfg.SUPABASE_ANON_KEY && cfg.SUPABASE_ANON_KEY.indexOf('sua-chave') === -1) {
-        key = cfg.SUPABASE_ANON_KEY;
+      if ((!key || key.indexOf('sua-chave') !== -1) && cfgKey && cfgKey.indexOf('sua-chave') === -1) {
+        key = cfgKey;
       }
       return { url: url ? url.replace(/\/+$/, '') : '', key: key };
     }
@@ -168,7 +170,7 @@
       if (boxChaveLogin) {
         boxChaveLogin.style.display = conectada ? 'none' : 'block';
       }
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(boxChaveLogin || document.getElementById('popup-identificacao-operador'));
     }
     window.atualizarUIIdentificacaoOperador = atualizarUIIdentificacaoOperador;
 
@@ -264,17 +266,23 @@
     window.formatarAtribuicaoResp = formatarAtribuicaoResp;
 
     /* ─── Cliente HTTP Unificado e Serviço de Dados (DBService) ─── */
+    var MEDIA_STORAGE_BUCKET = 'midias-operacionais';
+    var _storageBucketUnavailable = false;
+    var _syncInFlight = null;
+
     var DBService = {
       mode: (initialUrl && initialKey) ? 'supabase' : 'local',
       url: initialUrl ? initialUrl.replace(/\/+$/, '') : '',
       key: initialKey || '',
       _lastSyncTime: 0,
+      MEDIA_BUCKET: MEDIA_STORAGE_BUCKET,
 
       setCredentials: function (url, key) {
         var cleanUrl = (url || '').replace(/\/+$/, '');
         this.url = cleanUrl;
         this.key = key || '';
         this.mode = (cleanUrl && key) ? 'supabase' : 'local';
+        _storageBucketUnavailable = false;
         if (cleanUrl && key) {
           Storage.setText(KEYS.SUPABASE_URL, cleanUrl);
           Storage.setText(KEYS.SUPABASE_KEY, key);
@@ -282,6 +290,12 @@
           Storage.remove(KEYS.SUPABASE_URL);
           Storage.remove(KEYS.SUPABASE_KEY);
         }
+      },
+
+      getAuthBearerToken: function (apiKey, opts) {
+        if (opts && opts.useAnonOnly) return apiKey;
+        var userToken = (Session && typeof Session.getAccessToken === 'function') ? Session.getAccessToken() : '';
+        return userToken || apiKey;
       },
 
       /* Cliente REST/RPC centralizado para evitar duplicação de fetch e headers em outros módulos */
@@ -294,9 +308,10 @@
         }
         var options = opts || {};
         var method = options.method || 'GET';
+        var bearerToken = this.getAuthBearerToken(apiKey, options);
         var headers = {
           'apikey': apiKey,
-          'Authorization': 'Bearer ' + apiKey
+          'Authorization': 'Bearer ' + bearerToken
         };
         if (options.noCache !== false && method === 'GET') {
           headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
@@ -305,6 +320,11 @@
         if (options.prefer) {
           headers['Prefer'] = options.prefer;
         }
+        if (options.extraHeaders && typeof options.extraHeaders === 'object') {
+          Object.keys(options.extraHeaders).forEach(function (hk) {
+            headers[hk] = options.extraHeaders[hk];
+          });
+        }
         var fetchInit = {
           method: method,
           headers: headers
@@ -312,12 +332,18 @@
         if (options.noCache !== false && method === 'GET') {
           fetchInit.cache = 'no-cache';
         }
-        if (options.body !== undefined) {
+        if (options.rawBody !== undefined) {
+          fetchInit.body = options.rawBody;
+        } else if (options.body !== undefined) {
           headers['Content-Type'] = 'application/json';
           fetchInit.body = JSON.stringify(options.body);
         }
         var endpoint = baseUrl + (path.indexOf('/') === 0 ? path : '/' + path);
         var res = await fetch(endpoint, fetchInit);
+        if (res.status === 401 && bearerToken !== apiKey && Session && typeof Session.clearAccessToken === 'function') {
+          Session.clearAccessToken();
+          EventBus.emit('auth:unauthorized', { path: path, status: 401 });
+        }
         var data = null;
         if (options.parseJson !== false && res.status !== 204) {
           var text = await res.text();
@@ -326,6 +352,64 @@
           }
         }
         return { ok: res.ok, status: res.status, data: data, raw: res };
+      },
+
+      /* Upload de anexos para o Supabase Storage (com fallback automático se o bucket ainda não foi criado) */
+      uploadMedia: async function (blobOrFile, folder, fileName) {
+        if (_storageBucketUnavailable || !blobOrFile || !isEstacaoConectadaTV()) {
+          return { ok: false, skipped: true };
+        }
+        var creds = getDBCredentials();
+        if (!creds.url || !creds.key) return { ok: false, skipped: true };
+        var safeFolder = String(folder || 'geral').replace(/[^a-zA-Z0-9/_-]/g, '').replace(/^\/+|\/+$/g, '') || 'geral';
+        var extMatch = String(fileName || 'arquivo.bin').match(/\.([a-zA-Z0-9]{1,8})$/);
+        var ext = extMatch ? extMatch[1].toLowerCase() : 'bin';
+        var baseName = String(fileName || 'midia').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'midia';
+        var uniquePath = safeFolder + '/' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) + '_' + baseName + '.' + ext;
+        var contentType = (blobOrFile && blobOrFile.type) ? blobOrFile.type : 'application/octet-stream';
+        try {
+          var res = await this.request('/storage/v1/object/' + MEDIA_STORAGE_BUCKET + '/' + uniquePath, {
+            method: 'POST',
+            rawBody: blobOrFile,
+            noCache: false,
+            extraHeaders: {
+              'Content-Type': contentType,
+              'x-upsert': 'true'
+            }
+          });
+          if (!res.ok) {
+            var errMsg = (res.data && (res.data.message || res.data.error)) ? String(res.data.message || res.data.error).toLowerCase() : '';
+            if (res.status === 404 || errMsg.indexOf('bucket') !== -1 || res.status === 403) {
+              _storageBucketUnavailable = true;
+            }
+            return { ok: false, status: res.status, error: errMsg };
+          }
+          var publicUrl = creds.url + '/storage/v1/object/public/' + MEDIA_STORAGE_BUCKET + '/' + uniquePath;
+          return {
+            ok: true,
+            bucket: MEDIA_STORAGE_BUCKET,
+            storagePath: uniquePath,
+            url: publicUrl
+          };
+        } catch (err) {
+          return { ok: false, error: err && err.message ? err.message : 'erro_rede' };
+        }
+      },
+
+      getMediaSignedUrl: async function (storagePath, expiresInSec) {
+        if (!storagePath || !isEstacaoConectadaTV()) return '';
+        try {
+          var cleanPath = String(storagePath).replace(/^\/+/, '');
+          var res = await this.request('/storage/v1/object/sign/' + MEDIA_STORAGE_BUCKET + '/' + cleanPath, {
+            method: 'POST',
+            body: { expiresIn: Number(expiresInSec) || 3600 }
+          });
+          if (res.ok && res.data && res.data.signedURL) {
+            var creds = getDBCredentials();
+            return creds.url + '/storage/v1' + (res.data.signedURL.indexOf('/') === 0 ? res.data.signedURL : '/' + res.data.signedURL);
+          }
+        } catch (e) {}
+        return '';
       },
 
       select: function (table, queryStr, opts) {
@@ -383,7 +467,8 @@
           resObj.anexos = anxList.map(function (anx) {
             if (!anx) return null;
             var a = Object.assign({}, anx);
-            if (a.url && a.url.indexOf('http') === 0) {
+            delete a.fileObj;
+            if ((a.url && a.url.indexOf('http') === 0) || a.storagePath) {
               delete a.dataUrl;
             }
             return a;
@@ -443,8 +528,8 @@
       removeFotoPerfil: function () { Storage.remove(KEYS.USER_PHOTO); },
 
       enviarNotificacaoEmail: function () {
-        if (typeof window.mostrarToast === 'function') {
-          window.mostrarToast('E-mail', 'Essa função de envio de e-mail ainda não está disponível.', 'info');
+        if (app && typeof app.notify === 'function') {
+          app.notify('E-mail', 'Essa função de envio de e-mail ainda não está disponível.', 'info');
         }
       },
 
@@ -542,6 +627,9 @@
           updateCloudStatus(false, 'Modo Local');
           return Promise.resolve(false);
         }
+        if (_syncInFlight && !force) {
+          return _syncInFlight;
+        }
         var now = Date.now();
         if (!force && this._lastSyncTime && (now - this._lastSyncTime < 15000)) {
           return Promise.resolve(false);
@@ -556,8 +644,8 @@
               updateCloudStatus(true);
               var idsNaLixeira = (Store.lixeiraData || []).map(function (item) { return item.id; });
               Store.ocorrencias = mesclarOcorrencias(Store.ocorrencias, res.data, idsNaLixeira);
-              Storage.setJSON(KEYS.OCORRENCIAS_CACHE, Store.ocorrencias);
-              if (typeof window.renderAll === 'function') window.renderAll(true);
+              Storage.setJSON(KEYS.OCORRENCIAS_CACHE, Storage.stripHeavyMediaForCache(Store.ocorrencias));
+              app.requestRender(true);
               return true;
             }
             updateCloudStatus(false);
@@ -608,11 +696,9 @@
               }
             });
             Store.historicoSeedData = remoteFiltered;
-            Storage.setJSON(KEYS.HISTORICO_CACHE, Store.historicoSeedData);
-            if (typeof window.sincronizarRecebimentosExistentesNoCatalogo === 'function') {
-              try { window.sincronizarRecebimentosExistentesNoCatalogo(false); } catch (eRec) {}
-            }
-            if (typeof window.renderAll === 'function') window.renderAll(true);
+            Storage.setJSON(KEYS.HISTORICO_CACHE, Storage.stripHeavyMediaForCache(Store.historicoSeedData));
+            EventBus.emit('historico:synced', { list: Store.historicoSeedData });
+            app.requestRender(true);
           })
           .catch(function (err) {
             console.warn('[DBService Cloud Sync Hist] Offline ou conectando ao Supabase...', err);
@@ -621,13 +707,16 @@
         /* Notifica todos os módulos desacoplados inscritos no EventBus */
         EventBus.emit('cloud:sync', { force: !!force });
 
-        return Promise.all([pOc, pHist]).then(function (results) {
-          if (typeof window.renderAll === 'function') window.renderAll(true);
+        _syncInFlight = Promise.all([pOc, pHist]).then(function (results) {
+          _syncInFlight = null;
+          app.requestRender(true);
           return Boolean(results[0]);
         }).catch(function () {
-          if (typeof window.renderAll === 'function') window.renderAll(true);
+          _syncInFlight = null;
+          app.requestRender(true);
           return false;
         });
+        return _syncInFlight;
       }
     };
     window.DBService = DBService;
@@ -688,8 +777,8 @@
             _reconnectAttempt = 0;
             _isReconnecting = false;
             updateCloudStatus(true, 'Sincronizado');
-            if (typeof window.mostrarToast === 'function') {
-              window.mostrarToast('Conexão Restabelecida', 'O sistema foi reconectado e seus dados estão sincronizados em tempo real.', 'success');
+            if (app && typeof app.notify === 'function') {
+              app.notify('Conexão Restabelecida', 'O sistema foi reconectado e seus dados estão sincronizados em tempo real.', 'success');
             }
             return;
           }
@@ -740,10 +829,7 @@
         if (estaConfigurado) iniciarReconexaoAutomatica();
       }
       EventBus.emit('cloud:status-changed', { online: !!isOnline });
-      if (typeof window.atualizarUIStatusBancoConfig === 'function') {
-        try { window.atualizarUIStatusBancoConfig(); } catch (eUI) {}
-      }
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(offBanner || undefined);
     }
     window.updateCloudStatus = updateCloudStatus;
     window._isCloudConnected = function () { return _cloudConnected; };
@@ -753,11 +839,7 @@
 
     /* ─── Domínio de Ocorrências (Sanitização, Mesclagem e Seletores) ─── */
     function formatFallbackDate(ts) {
-      if (typeof window.formatDataHoraLocal === 'function') return window.formatDataHoraLocal(ts);
-      var d = ts ? new Date(ts) : new Date();
-      if (isNaN(d.getTime())) d = new Date();
-      var p2 = function (n) { return n < 10 ? '0' + n : String(n); };
-      return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+      return app.Utils.formatDataHoraLocal(ts);
     }
 
     function sanitizeOcorrencia(o) {
@@ -863,7 +945,7 @@
       Store.ocorrencias = (list || []).filter(function (o) {
         return o && !isIdLegadoIgnorado(o.id);
       });
-      Storage.setJSON(KEYS.OCORRENCIAS_CACHE, Store.ocorrencias);
+      Storage.setJSON(KEYS.OCORRENCIAS_CACHE, Storage.stripHeavyMediaForCache(Store.ocorrencias));
       if (itemModificado) {
         DBService.upsertOcorrenciaRemota(itemModificado, isNovo);
       } else {
@@ -880,13 +962,13 @@
           return o && !isIdLegadoIgnorado(o.id);
         }).map(sanitizeOcorrencia).filter(Boolean);
         Store.ocorrencias = sanitizados;
-        Storage.setJSON(KEYS.OCORRENCIAS_CACHE, sanitizados);
+        Storage.setJSON(KEYS.OCORRENCIAS_CACHE, Storage.stripHeavyMediaForCache(sanitizados));
       }
     })();
 
     function pertenceAPracaAtiva(item) {
       if (!item) return false;
-      var pracaAtiva = (typeof window.getPracaAtual === 'function') ? window.getPracaAtual() : 'Juiz de Fora';
+      var pracaAtiva = Session.getPracaAtual();
       var isUberlandia = pracaAtiva.indexOf('Uber') !== -1;
       var itemPraca = normalizarPracaOcorrencia(item.praca, item.local, item.titulo, item.equipamento || (item.tags && item.tags[1]));
       return isUberlandia ? (itemPraca === 'Uberlândia') : (itemPraca === 'Juiz de Fora');

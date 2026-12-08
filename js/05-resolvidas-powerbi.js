@@ -130,7 +130,7 @@
           '</article>'
         );
       }).join('');
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(listEl);
     }
     window.renderResolvidas = renderResolvidas;
 
@@ -243,6 +243,29 @@
       return pracaSig + '#' + ocSig + '#' + lixSig + '#' + notifSig + '#' + histCount + '#' + horaMinuto;
     }
 
+    var _dirtyRoutes = {};
+    var _routeRenderers = {
+      arquivados:             function () { if (typeof window.renderArquivados === 'function') window.renderArquivados(); },
+      lixeira:                function () { if (typeof window.renderLixeira === 'function') window.renderLixeira(); },
+      resolvidas:             renderResolvidas,
+      dashboard_ocorrencias:  renderResolvidas,
+      historico:              function () { if (typeof window.renderHistorico === 'function') window.renderHistorico(); },
+      dashboard_transmissoes: function () { if (typeof window.renderDashboards === 'function') window.renderDashboards(); },
+      equipamentos:           function () { if (typeof window.renderCatalogoEquipamentos === 'function') window.renderCatalogoEquipamentos(); },
+      orcamento:              function () { if (typeof window.renderOrcamento === 'function') window.renderOrcamento(); }
+    };
+
+    function isPageActive(pageId) {
+      var el = document.getElementById(pageId);
+      return !!(el && el.classList.contains('active'));
+    }
+
+    function runSafe(fn, label) {
+      if (typeof fn === 'function') {
+        try { fn(); } catch (e) { console.error('[' + (label || 'renderAll') + '] Erro:', e); }
+      }
+    }
+
     function renderAll(forcar) {
       var novaSig = calcularAssinaturaEstado();
       if (forcar !== true && novaSig === lastRenderSignature) {
@@ -250,52 +273,59 @@
         return;
       }
       lastRenderSignature = novaSig;
-      var steps = [
+
+      /* Passos leves e sempre visíveis (cards principais, badges, notificações, asides e popups) */
+      [
         window.renderCards,
-        window.renderArquivados,
-        window.renderLixeira,
         window.verificarExpiracaoLixeira,
         window.verificarNotificacoesAutomaticas,
         window.renderNotificacoes
-      ];
-      steps.forEach(function (fn) {
-        if (typeof fn === 'function') {
-          try { fn(); } catch (e) { console.error('[renderAll] Erro:', e); }
-        }
-      });
+      ].forEach(function (fn) { runSafe(fn, 'renderAll'); });
+
       ['aside-ctrs', 'aside-recebimento', 'aside-compras', 'aside-orcamento', 'aside-arquivados'].forEach(function (asId) {
         if (typeof window.renderAside === 'function') {
           try { window.renderAside(asId); } catch (e) { console.error('[renderAside] Erro em ' + asId + ':', e); }
         }
       });
-      [
-        renderResolvidas,
-        window.renderHistorico,
-        window.renderDashboards,
-        window.renderCatalogoEquipamentos,
-        window.renderOrcamento,
-        renderPopupEntrada,
-        renderPopupLogout,
-        updateStats
-      ].forEach(function (fn) {
-        if (typeof fn === 'function') {
-          try { fn(); } catch (e) { console.error('[renderAll] Erro:', e); }
+
+      /* Abas pesadas: renderiza imediatamente se estiver ativa; caso contrário marca como dirty para renderizar ao abrir */
+      var lazyMap = [
+        { route: 'arquivados',             page: 'page-arquivados',            fn: _routeRenderers.arquivados },
+        { route: 'lixeira',                page: 'page-lixeira',               fn: _routeRenderers.lixeira },
+        { route: 'resolvidas',             page: 'page-resolvidas',            fn: renderResolvidas },
+        { route: 'historico',              page: 'page-historico',             fn: _routeRenderers.historico },
+        { route: 'dashboard_transmissoes', page: 'page-dashboard-ocorrencias', fn: _routeRenderers.dashboard_transmissoes },
+        { route: 'equipamentos',           page: 'page-equipamentos',          fn: _routeRenderers.equipamentos },
+        { route: 'orcamento',              page: 'page-orcamento',             fn: _routeRenderers.orcamento }
+      ];
+      lazyMap.forEach(function (entry) {
+        if (isPageActive(entry.page)) {
+          _dirtyRoutes[entry.route] = false;
+          runSafe(entry.fn, 'renderAll:' + entry.route);
+        } else {
+          _dirtyRoutes[entry.route] = true;
         }
+      });
+
+      [renderPopupEntrada, renderPopupLogout, updateStats].forEach(function (fn) {
+        runSafe(fn, 'renderAll');
       });
     }
     window.renderAll = renderAll;
 
-    var debounceTimers = {};
-    function registrarAutosaveListener(pageId, salvarFn) {
-      var page = document.getElementById(pageId);
-      if (!page) return;
-      function acao() {
-        clearTimeout(debounceTimers[pageId]);
-        debounceTimers[pageId] = setTimeout(function () { salvarFn(true); }, 500);
-      }
-      page.addEventListener('input', acao);
-      page.addEventListener('change', acao);
+    if (app.EventBus && typeof app.EventBus.on === 'function') {
+      app.EventBus.on('app:render', function (payload) {
+        renderAll(Boolean(payload && payload.force));
+      });
+      app.EventBus.on('route:changed', function (payload) {
+        var r = payload && payload.route;
+        if (!r) return;
+        var normRoute = (r === 'dashboard_ocorrencias') ? 'resolvidas' : r;
+        if (_dirtyRoutes[normRoute] && typeof _routeRenderers[normRoute] === 'function') {
+          _dirtyRoutes[normRoute] = false;
+          runSafe(_routeRenderers[normRoute], 'route:lazy-render:' + normRoute);
+        }
+      });
     }
-    window.registrarAutosaveListener = registrarAutosaveListener;
   });
 })(window, document, window.TVApp);

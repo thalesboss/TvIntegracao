@@ -385,7 +385,7 @@
         window.mostrarToast('Ocorrência Registrada no Banco', 'Salvo no banco de dados e gráficos do ' + alvo + ' atualizados.', 'warning');
       }
       renderDashboards();
-      if (typeof window.renderAll === 'function') window.renderAll();
+      app.requestRender(false);
     }
     window.salvarOcDashboard = salvarOcDashboard;
 

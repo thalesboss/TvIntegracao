@@ -7,7 +7,7 @@
   <title>TV Integração</title>
   <link rel="icon" type="image/png" href="assets/icons/favicon.png?v=7.9"/>
   <link rel="shortcut icon" href="assets/icons/favicon.ico?v=7.9"/>
-  <link rel="stylesheet" href="style.css?v=22.0"/>
+  <link rel="stylesheet" href="style.css?v=24.4"/>
   <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -860,216 +860,381 @@
   </div>
 </div>
 <div class="overlay" id="popup-novo-equipamento" hidden role="dialog" aria-modal="true" aria-labelledby="novo-eq-title">
-  <div class="modal modal-lg" style="max-width:560px;">
+  <div class="modal modal-lg" style="max-width:660px;width:95vw;">
     <div class="modal-header">
       <div class="modal-icon" style="background:var(--blue);">
         <i data-lucide="cpu" style="width:17px;height:17px;color:#fff;stroke-width:2;"></i>
       </div>
-      <div>
+      <div style="flex:1;">
         <h3 class="modal-title" id="novo-eq-title">Cadastrar Novo Equipamento</h3>
-        <p class="modal-subtitle">Registro técnico com ID, Nº de Série e integração automática aos relatórios</p>
+        <p class="modal-subtitle">Gestão de ativos técnicos com patrimônio, garantia, ficha técnica e sincronização garantida</p>
       </div>
-      <button class="modal-close-btn" onclick="fecharPopup('popup-novo-equipamento')" title="Fechar"><i data-lucide="x" style="width:15px;height:15px;"></i></button>
+      <button type="button" class="modal-close-btn" onclick="fecharPopup('popup-novo-equipamento')" title="Fechar"><i data-lucide="x" style="width:15px;height:15px;"></i></button>
     </div>
-    <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;max-height:74vh;overflow-y:auto;">
       <input type="hidden" id="novo-eq-id" value="" />
-      <div style="display:flex;align-items:center;gap:14px;padding:10px 12px;background:#F8FAFC;border:1px solid var(--border);border-radius:10px;">
-        <div id="novo-eq-foto-preview" style="width:60px;height:60px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;color:var(--blue);">
-          <i data-lucide="camera" style="width:22px;height:22px;"></i>
+      <div id="novo-eq-erro-msg" class="eq-modal-error-banner" role="alert"></div>
+
+      <div class="eq-modal-tabs" role="tablist">
+        <button type="button" class="eq-modal-tab on" data-eq-form-tab="geral" onclick="alternarAbaFormEquipamento('geral', this)">1. Identificação</button>
+        <button type="button" class="eq-modal-tab" data-eq-form-tab="tecnica" onclick="alternarAbaFormEquipamento('tecnica', this)">2. Ficha Técnica &amp; Tags</button>
+        <button type="button" class="eq-modal-tab" data-eq-form-tab="aquisicao" onclick="alternarAbaFormEquipamento('aquisicao', this)">3. Aquisição &amp; Preventiva</button>
+      </div>
+
+      <div id="eq-form-tab-geral" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;gap:14px;padding:10px 12px;background:#F8FAFC;border:1px solid var(--border);border-radius:10px;">
+          <div id="novo-eq-foto-preview" style="width:60px;height:60px;border-radius:10px;background:#EFF6FF;border:1px solid #BFDBFE;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;color:var(--blue);">
+            <i data-lucide="camera" style="width:22px;height:22px;"></i>
+          </div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:12px;font-weight:700;color:var(--txt);">Foto do Equipamento <span class="opt-badge">Salva no Storage</span></div>
+            <div id="novo-eq-foto-status" style="font-size:11px;color:var(--muted);margin-top:2px;">Aparece no catálogo, tabela e Ficha de Vida</div>
+            <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+              <input type="file" id="novo-eq-foto-input" accept="image/*" hidden onchange="processarFotoEquipamentoInput(this)" />
+              <button type="button" class="btn btn-ghost btn-xs" onclick="document.getElementById('novo-eq-foto-input').click()" style="border:1px solid var(--border);background:#FFFFFF;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
+                <i data-lucide="upload" style="width:12px;height:12px;"></i> Escolher Foto
+              </button>
+              <button type="button" id="btn-remover-foto-eq" class="btn btn-ghost btn-xs" onclick="removerFotoEquipamentoModal()" style="display:none;color:var(--red);font-weight:600;">
+                Remover Foto
+              </button>
+            </div>
+          </div>
         </div>
-        <div style="flex:1;min-width:0;">
-          <div style="font-size:12px;font-weight:700;color:var(--txt);">Foto do Equipamento <span class="opt-badge">Opcional</span></div>
-          <div style="font-size:11px;color:var(--muted);margin-top:2px;">Aparece ao lado do nome no catálogo e na Ficha de Vida</div>
-          <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
-            <input type="file" id="novo-eq-foto-input" accept="image/*" hidden onchange="processarFotoEquipamentoInput(this)" />
-            <button type="button" class="btn btn-ghost btn-xs" onclick="document.getElementById('novo-eq-foto-input').click()" style="border:1px solid var(--border);background:#FFFFFF;font-weight:600;display:inline-flex;align-items:center;gap:4px;">
-              <i data-lucide="upload" style="width:12px;height:12px;"></i> Escolher Foto
+        <div class="fg2">
+          <div class="frow">
+            <label for="novo-eq-nome">Nome / Identificação do Equipamento *</label>
+            <input id="novo-eq-nome" type="text" placeholder="Ex: LIVE U5, SWITCHER 4K..." style="font-weight:700;text-transform:uppercase;" />
+          </div>
+          <div class="frow">
+            <label for="novo-eq-tipo">Categoria Técnica</label>
+            <select id="novo-eq-tipo" onchange="atualizarSecoesTecnicasFormEq()">
+              <option value="Mochilink / LiveU">Mochilink / LiveU</option>
+              <option value="Câmera / Estúdio">Câmera / Estúdio</option>
+              <option value="Link de Internet">Link de Internet / Fibra</option>
+              <option value="Transmissor / RF">Transmissor / RF</option>
+              <option value="Áudio / Intercom">Áudio / Intercom</option>
+              <option value="TI / Servidor / Switch">TI / Servidor / Switch</option>
+              <option value="Infraestrutura">Infraestrutura / Energia</option>
+            </select>
+          </div>
+        </div>
+        <div class="fg2">
+          <div class="frow">
+            <label for="novo-eq-patrimonio">ID / Plaqueta Patrimonial</label>
+            <input id="novo-eq-patrimonio" type="text" placeholder="Ex: PAT-00482" style="font-family:monospace;" />
+          </div>
+          <div class="frow">
+            <label for="novo-eq-serie">Número de Série (S/N)</label>
+            <input id="novo-eq-serie" type="text" placeholder="Ex: SN-LU800-9921" style="font-family:monospace;" />
+          </div>
+        </div>
+        <div class="fg2">
+          <div class="frow">
+            <label for="novo-eq-modelo">Fabricante / Modelo</label>
+            <input id="novo-eq-modelo" type="text" placeholder="Ex: LiveU LU800 PRO / Sony HDC" />
+          </div>
+          <div class="frow">
+            <label for="novo-eq-setor">Setor / Localização Física</label>
+            <input id="novo-eq-setor" type="text" placeholder="Ex: Central Técnica, Estúdio A, Unidade Móvel..." />
+          </div>
+        </div>
+        <div class="fg2">
+          <div class="frow">
+            <label for="novo-eq-rack">Rack / Posição / Sala <span class="opt-badge">Opcional</span></label>
+            <input id="novo-eq-rack" type="text" placeholder="Ex: Rack MCR-02 · U14-U16" />
+          </div>
+          <div class="frow">
+            <label for="novo-eq-criticidade">Criticidade Operacional</label>
+            <select id="novo-eq-criticidade">
+              <option value="normal">Normal (Operação padrão)</option>
+              <option value="alto">Alta (Suporte direto à grade)</option>
+              <option value="critico">Crítico · Impacta o Ar (MCR / Transmissão)</option>
+            </select>
+          </div>
+        </div>
+        <div class="fg2">
+          <div class="frow">
+            <label for="novo-eq-status">Status Operacional</label>
+            <select id="novo-eq-status">
+              <option value="operacional">🟢 Operacional (Em operação normal)</option>
+              <option value="manutencao">🔧 Em Manutenção Interna</option>
+              <option value="rma">📦 Em Assistência Externa (RMA)</option>
+              <option value="backup">⚪ Reserva / Backup</option>
+              <option value="baixado">⛔ Baixado / Inativo</option>
+            </select>
+          </div>
+          <div class="frow" style="justify-content:flex-end;">
+            <label style="display:flex;align-items:center;gap:9px;cursor:pointer;user-select:none;padding:9px 12px;background:#F8FAFC;border:1px solid var(--border);border-radius:var(--r-md);margin-top:auto;">
+              <input type="checkbox" id="novo-eq-exibir-relatorios" checked style="width:15px;height:15px;accent-color:var(--blue);cursor:pointer;flex-shrink:0;" />
+              <span style="font-size:12px;font-weight:700;color:var(--txt);line-height:1.25;">Exibir nos Relatórios CTRS e Ocorrências</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div id="eq-form-tab-tecnica" style="display:none;flex-direction:column;gap:12px;">
+        <div class="frow">
+          <label>Tags Técnicas <span class="opt-badge">Habilita fichas especializadas</span></label>
+          <div id="eq-modal-tags-selector" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;"></div>
+          <div id="eq-modal-tag-liveu-bar" style="display:none;margin-top:8px;padding:9px 12px;background:#EFF6FF;border:1px solid #93C5FD;border-radius:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div style="font-size:11.5px;color:#1E3A8A;">
+              <strong>Ficha Técnica LiveU:</strong> <span id="eq-modal-liveu-resumo">Nenhum chip/modem configurado</span>
+            </div>
+            <button type="button" class="btn btn-sm" onclick="abrirModalTagLiveU()" style="background:#0071E3;color:#FFFFFF;border:none;font-weight:700;padding:5px 11px;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;">
+              <i data-lucide="radio" style="width:13px;height:13px;"></i> Configurar Chips &amp; Modens
             </button>
-            <button type="button" id="btn-remover-foto-eq" class="btn btn-ghost btn-xs" onclick="removerFotoEquipamentoModal()" style="display:none;color:var(--red);font-weight:600;">
-              Remover Foto
+          </div>
+          <div id="eq-modal-tag-rede-bar" style="display:none;margin-top:8px;padding:9px 12px;background:#ECFDF5;border:1px solid #6EE7B7;border-radius:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <div style="font-size:11.5px;color:#065F46;">
+              <strong>Ficha Técnica Rede/Fibra/TI:</strong> <span id="eq-modal-rede-resumo">Nenhum dado de rede configurado</span>
+            </div>
+            <button type="button" class="btn btn-sm" onclick="abrirModalTagRede()" style="background:#059669;color:#FFFFFF;border:none;font-weight:700;padding:5px 11px;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;">
+              <i data-lucide="network" style="width:13px;height:13px;"></i> Configurar Rede / IP
             </button>
           </div>
         </div>
-      </div>
-      <div class="fg2">
-        <div class="frow">
-          <label for="novo-eq-nome">Nome / Identificação do Equipamento *</label>
-          <input id="novo-eq-nome" type="text" placeholder="Ex: LIVE U5, SWITCHER 4K..." style="font-weight:700;text-transform:uppercase;" />
-        </div>
-        <div class="frow">
-          <label for="novo-eq-tipo">Categoria Técnica</label>
-          <select id="novo-eq-tipo">
-            <option value="Mochilink / LiveU">Mochilink / LiveU</option>
-            <option value="Câmera / Estúdio">Câmera / Estúdio</option>
-            <option value="Link de Internet">Link de Internet / Fibra</option>
-            <option value="Transmissor / RF">Transmissor / RF</option>
-            <option value="Áudio / Intercom">Áudio / Intercom</option>
-            <option value="Infraestrutura">Infraestrutura / Energia</option>
-          </select>
-        </div>
-      </div>
-      <div class="fg2">
-        <div class="frow">
-          <label for="novo-eq-patrimonio">ID / Plaqueta Patrimonial</label>
-          <input id="novo-eq-patrimonio" type="text" placeholder="Ex: PAT-00482" style="font-family:monospace;" />
-        </div>
-        <div class="frow">
-          <label for="novo-eq-serie">Número de Série (S/N)</label>
-          <input id="novo-eq-serie" type="text" placeholder="Ex: SN-LU800-9921" style="font-family:monospace;" />
-        </div>
-      </div>
-      <div class="fg2">
-        <div class="frow">
-          <label for="novo-eq-modelo">Fabricante / Modelo</label>
-          <input id="novo-eq-modelo" type="text" placeholder="Ex: LiveU LU800 PRO / Sony HDC" />
-        </div>
-        <div class="frow">
-          <label for="novo-eq-setor">Setor / Localização Física</label>
-          <input id="novo-eq-setor" type="text" placeholder="Ex: Estúdio Principal, Unidade Móvel..." />
-        </div>
-      </div>
-      <div class="frow">
-        <label for="novo-eq-status">Status Operacional Inicial</label>
-        <select id="novo-eq-status">
-          <option value="operacional">🟢 Operacional (Em operação normal)</option>
-          <option value="manutencao">🔴 Em Manutenção Externa / Preventiva</option>
-        </select>
-      </div>
-      <div class="frow">
-        <label style="display:flex;align-items:center;gap:9px;cursor:pointer;user-select:none;padding:9px 12px;background:#F8FAFC;border:1px solid var(--border);border-radius:var(--r-md);">
-          <input type="checkbox" id="novo-eq-exibir-relatorios" checked style="width:15px;height:15px;accent-color:var(--blue);cursor:pointer;flex-shrink:0;" />
-          <div>
-            <span style="font-size:12.5px;font-weight:700;color:var(--txt);display:block;">Exibir nas opções dos Relatórios e Popups de Transmissão</span>
-            <span style="font-size:11px;color:var(--muted);font-weight:400;">Desmarque caso este equipamento deva ficar apenas no Catálogo / Ficha de Vida</span>
+
+        <div id="eq-form-specs-rf" class="eq-section-box" style="display:none;">
+          <div class="eq-section-box-title"><span>Ficha Técnica — RF / Transmissor / Link</span></div>
+          <div class="fg2">
+            <div class="frow">
+              <label for="novo-eq-rf-freq">Frequência / Canal</label>
+              <input id="novo-eq-rf-freq" type="text" placeholder="Ex: Canal 30 UHF · 569.143 MHz" />
+            </div>
+            <div class="frow">
+              <label for="novo-eq-rf-pot">Potência Nominal (W)</label>
+              <input id="novo-eq-rf-pot" type="text" placeholder="Ex: 500W RMS / 1.2 kW" />
+            </div>
           </div>
-        </label>
-      </div>
-      <div class="frow">
-        <label>Tags Padrão do Equipamento <span class="opt-badge">Clique para marcar</span></label>
-        <div id="eq-modal-tags-selector" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;"></div>
-        <div id="eq-modal-tag-liveu-bar" style="display:none;margin-top:8px;padding:9px 12px;background:#EFF6FF;border:1px solid #93C5FD;border-radius:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-          <div style="font-size:11.5px;color:#1E3A8A;">
-            <strong>Ficha Técnica LiveU:</strong> <span id="eq-modal-liveu-resumo">Nenhum chip/modem configurado</span>
+          <div class="fg2" style="margin-top:8px;">
+            <div class="frow">
+              <label for="novo-eq-rf-site">Site / Torre / Estação</label>
+              <input id="novo-eq-rf-site" type="text" placeholder="Ex: Torre Morro do Imperador" />
+            </div>
+            <div class="frow">
+              <label for="novo-eq-rf-anatel">Licença Anatel / Antena</label>
+              <input id="novo-eq-rf-anatel" type="text" placeholder="Ex: FISTEL / Antena 4 fendas" />
+            </div>
           </div>
-          <button type="button" class="btn btn-sm" onclick="abrirModalTagLiveU()" style="background:#0071E3;color:#FFFFFF;border:none;font-weight:700;padding:5px 11px;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;">
-            <i data-lucide="radio" style="width:13px;height:13px;"></i> Configurar Chips &amp; Modens (LiveU)
-          </button>
         </div>
-        <div id="eq-modal-tag-rede-bar" style="display:none;margin-top:8px;padding:9px 12px;background:#ECFDF5;border:1px solid #6EE7B7;border-radius:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
-          <div style="font-size:11.5px;color:#065F46;">
-            <strong>Ficha Técnica Rede/Fibra:</strong> <span id="eq-modal-rede-resumo">Nenhum dado de rede configurado</span>
+
+        <div id="eq-form-specs-estudio" class="eq-section-box" style="display:none;">
+          <div class="eq-section-box-title"><span>Ficha Técnica — Estúdio / Câmera / Áudio</span></div>
+          <div class="fg2">
+            <div class="frow">
+              <label for="novo-eq-est-sinal">Padrão de Sinal / Protocolo</label>
+              <input id="novo-eq-est-sinal" type="text" placeholder="Ex: 3G-SDI / 12G-SDI / NDI / Dante" />
+            </div>
+            <div class="frow">
+              <label for="novo-eq-est-resolucao">Resolução / Canal / Matriz</label>
+              <input id="novo-eq-est-resolucao" type="text" placeholder="Ex: 1080i59.94 · Entrada Matriz #12" />
+            </div>
           </div>
-          <button type="button" class="btn btn-sm" onclick="abrirModalTagRede()" style="background:#059669;color:#FFFFFF;border:none;font-weight:700;padding:5px 11px;font-size:11.5px;display:inline-flex;align-items:center;gap:5px;">
-            <i data-lucide="network" style="width:13px;height:13px;"></i> Configurar Dados Rede/Fibra
-          </button>
+          <div class="frow" style="margin-top:8px;">
+            <label for="novo-eq-est-acessorios">Lentes / Baterias / Acessórios Vinculados</label>
+            <input id="novo-eq-est-acessorios" type="text" placeholder="Ex: Lente Fujinon 20x, 2x baterias V-Mount, carregador duplo, tripé Sachtler" />
+          </div>
+        </div>
+
+        <div class="frow">
+          <label for="novo-eq-obs">Especificações &amp; Observações Técnicas</label>
+          <textarea id="novo-eq-obs" rows="3" placeholder="Detalhes operacionais, firmware, acessos, observações de campo..."></textarea>
         </div>
       </div>
-      <div class="frow">
-        <label for="novo-eq-obs">Especificações & Observações Técnicas</label>
-        <textarea id="novo-eq-obs" rows="2" placeholder="Ex: IP de gerência, quantidade de chips SIM, detalhes de garantia ou observações..."></textarea>
+
+      <div id="eq-form-tab-aquisicao" style="display:none;flex-direction:column;gap:12px;">
+        <div class="eq-section-box">
+          <div class="eq-section-box-title"><span>Dados de Aquisição &amp; Garantia</span></div>
+          <div class="fg2">
+            <div class="frow">
+              <label for="novo-eq-aq-data">Data de Aquisição</label>
+              <input id="novo-eq-aq-data" type="date" />
+            </div>
+            <div class="frow">
+              <label for="novo-eq-aq-garantia">Garantia Válida Até</label>
+              <input id="novo-eq-aq-garantia" type="date" />
+            </div>
+          </div>
+          <div class="fg2" style="margin-top:8px;">
+            <div class="frow">
+              <label for="novo-eq-aq-nf">Nota Fiscal (NF)</label>
+              <input id="novo-eq-aq-nf" type="text" placeholder="Ex: NF 004512" />
+            </div>
+            <div class="frow">
+              <label for="novo-eq-aq-valor">Valor Estimado (R$)</label>
+              <input id="novo-eq-aq-valor" type="text" placeholder="Ex: 48.500,00" />
+            </div>
+          </div>
+          <div class="frow" style="margin-top:8px;">
+            <label for="novo-eq-aq-fornecedor">Fornecedor / Assistência Autorizada</label>
+            <input id="novo-eq-aq-fornecedor" type="text" placeholder="Ex: Broadcast Solutions / LiveU Brasil" />
+          </div>
+        </div>
+
+        <div class="eq-section-box">
+          <div class="eq-section-box-title"><span>Agenda de Manutenção Preventiva</span></div>
+          <div class="fg2">
+            <div class="frow">
+              <label for="novo-eq-prev-dias">Periodicidade (dias)</label>
+              <select id="novo-eq-prev-dias" onchange="recalcularDataPreventivaFormEq()">
+                <option value="0">Sem preventiva periódica</option>
+                <option value="30">A cada 30 dias (Mensal)</option>
+                <option value="90">A cada 90 dias (Trimestral)</option>
+                <option value="180">A cada 180 dias (Semestral)</option>
+                <option value="365">A cada 365 dias (Anual)</option>
+              </select>
+            </div>
+            <div class="frow">
+              <label for="novo-eq-prev-proxima">Próxima Preventiva Prevista</label>
+              <input id="novo-eq-prev-proxima" type="date" />
+            </div>
+          </div>
+        </div>
       </div>
     </div>
-    <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;">
-      <button class="btn btn-ghost" onclick="fecharPopup('popup-novo-equipamento')">Cancelar</button>
-      <button class="btn btn-primary" onclick="salvarNovoEquipamentoDashboard()">Salvar Equipamento</button>
+    <div class="modal-footer" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span style="font-size:11px;color:var(--muted);">* Salva direto no PostgreSQL com confirmação</span>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="btn btn-ghost" onclick="fecharPopup('popup-novo-equipamento')">Cancelar</button>
+        <button type="button" id="btn-salvar-novo-eq" class="btn btn-primary" onclick="salvarNovoEquipamentoDashboard()">Salvar Equipamento</button>
+      </div>
     </div>
   </div>
 </div>
 <div class="overlay" id="popup-ficha-vida-equipamento" hidden role="dialog" aria-modal="true" aria-labelledby="ficha-eq-nome">
-  <div class="modal modal-lg" style="width: 780px; max-width: 95vw;">
+  <div class="modal modal-lg" style="width: 860px; max-width: 96vw;">
     <div class="modal-header">
-      <div id="ficha-eq-foto-wrap" class="modal-icon" style="background:#0071E3;width:46px;height:46px;border-radius:10px;overflow:hidden;flex-shrink:0;">
+      <div id="ficha-eq-foto-wrap" class="modal-icon" style="background:#0071E3;width:48px;height:48px;border-radius:10px;overflow:hidden;flex-shrink:0;">
         <i data-lucide="cpu" style="width:20px;height:20px;color:#fff;stroke-width:2;"></i>
       </div>
-      <div style="flex:1;">
+      <div style="flex:1;min-width:0;">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <h2 id="ficha-eq-nome" style="font-size:16px;font-weight:800;margin:0;color:var(--txt);">LIVE U1</h2>
           <span id="ficha-eq-status-badge" class="tag tag-g">🟢 Operacional</span>
+          <span id="ficha-eq-crit-badge" class="eq-crit-badge" style="display:none;"></span>
         </div>
-        <p id="ficha-eq-sub" style="font-size:12px;color:var(--muted);margin:2px 0 0 0;">Ficheiro de Vida & Histórico Técnico do Equipamento</p>
+        <p id="ficha-eq-sub" style="font-size:12px;color:var(--muted);margin:2px 0 0 0;">Ficha de Vida &amp; Histórico Técnico do Equipamento</p>
       </div>
-      <button class="modal-close-btn" onclick="fecharPopup('popup-ficha-vida-equipamento')" title="Fechar"><i data-lucide="x" style="width:15px;height:15px;"></i></button>
+      <button type="button" class="modal-close-btn" onclick="fecharPopup('popup-ficha-vida-equipamento')" title="Fechar"><i data-lucide="x" style="width:15px;height:15px;"></i></button>
     </div>
-    <div class="modal-body" style="display:flex;flex-direction:column;gap:14px;max-height:72vh;overflow-y:auto;">
-      <div style="flex-shrink:0;background:#F8FAFC;border:1px solid var(--border);border-radius:10px;padding:12px 16px;">
-        <div style="font-size:10.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">
-          Identificação Patrimonial & Especificações
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(140px, 1fr));gap:10px;font-size:12px;">
-          <div>
-            <span style="color:var(--muted);display:block;font-size:10.5px;">ID / Patrimônio</span>
-            <strong id="ficha-eq-patrimonio" style="color:var(--txt);font-family:monospace;">PAT-001</strong>
-          </div>
-          <div>
-            <span style="color:var(--muted);display:block;font-size:10.5px;">Número de Série</span>
-            <strong id="ficha-eq-serie" style="color:var(--txt);font-family:monospace;">SN-001</strong>
-          </div>
-          <div>
-            <span style="color:var(--muted);display:block;font-size:10.5px;">Fabricante / Modelo</span>
-            <strong id="ficha-eq-modelo" style="color:var(--txt);">LiveU LU600</strong>
-          </div>
-          <div>
-            <span style="color:var(--muted);display:block;font-size:10.5px;">Setor / Local</span>
-            <strong id="ficha-eq-local" style="color:var(--txt);">Jornalismo</strong>
-          </div>
-        </div>
-        <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border-lt);font-size:12px;">
-          <span style="color:var(--muted);font-size:10.5px;display:block;">Observações Técnicas:</span>
-          <span id="ficha-eq-obs" style="color:var(--txt2);"></span>
-        </div>
-        <div id="ficha-eq-tags" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"></div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;max-height:74vh;overflow-y:auto;">
+      <div class="eq-ficha-tabs" role="tablist" aria-label="Abas da Ficha de Vida">
+        <button type="button" class="eq-ficha-tab on" data-ficha-tab="resumo" onclick="alternarAbaFichaEquipamento('resumo')">
+          <i data-lucide="layout-dashboard" style="width:13px;height:13px;"></i> Visão Geral
+        </button>
+        <button type="button" class="eq-ficha-tab" data-ficha-tab="tecnica" onclick="alternarAbaFichaEquipamento('tecnica')">
+          <i data-lucide="sliders" style="width:13px;height:13px;"></i> Ficha Técnica
+        </button>
+        <button type="button" class="eq-ficha-tab" data-ficha-tab="manutencao" onclick="alternarAbaFichaEquipamento('manutencao')">
+          <i data-lucide="wrench" style="width:13px;height:13px;"></i> Manutenção &amp; RMA
+        </button>
+        <button type="button" class="eq-ficha-tab" data-ficha-tab="custodia" onclick="alternarAbaFichaEquipamento('custodia')">
+          <i data-lucide="briefcase" style="width:13px;height:13px;"></i> Empréstimo / Externa
+        </button>
+        <button type="button" class="eq-ficha-tab" data-ficha-tab="historico" onclick="alternarAbaFichaEquipamento('historico')">
+          <i data-lucide="activity" style="width:13px;height:13px;"></i> Histórico &amp; Saúde
+        </button>
       </div>
-      <div style="flex-shrink:0;display:grid;grid-template-columns:repeat(4, 1fr);gap:10px;">
-        <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:8px;padding:10px;text-align:center;">
-          <div id="ficha-kpi-ocs" style="font-size:18px;font-weight:800;color:var(--txt);">0</div>
-          <div style="font-size:10.5px;color:var(--muted);font-weight:600;">Total Ocorrências</div>
+
+      <!-- ABA 1: VISÃO GERAL -->
+      <div id="ficha-panel-resumo" class="eq-ficha-panel on">
+        <div id="ficha-eq-alertas-topo" style="display:none;flex-direction:column;gap:6px;"></div>
+        <div class="eq-section-box">
+          <div class="eq-section-box-title"><span>Identificação Patrimonial &amp; Localização</span></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:10px;font-size:12px;">
+            <div><span style="color:var(--muted);display:block;font-size:10.5px;">ID / Patrimônio</span><strong id="ficha-eq-patrimonio" style="color:var(--txt);font-family:monospace;">—</strong></div>
+            <div><span style="color:var(--muted);display:block;font-size:10.5px;">Número de Série</span><strong id="ficha-eq-serie" style="color:var(--txt);font-family:monospace;">—</strong></div>
+            <div><span style="color:var(--muted);display:block;font-size:10.5px;">Fabricante / Modelo</span><strong id="ficha-eq-modelo" style="color:var(--txt);">—</strong></div>
+            <div><span style="color:var(--muted);display:block;font-size:10.5px;">Setor / Local</span><strong id="ficha-eq-local" style="color:var(--txt);">—</strong></div>
+            <div><span style="color:var(--muted);display:block;font-size:10.5px;">Rack / Posição</span><strong id="ficha-eq-rack" style="color:var(--txt);">—</strong></div>
+            <div><span style="color:var(--muted);display:block;font-size:10.5px;">Custódia Atual</span><strong id="ficha-eq-custodia-resumo" style="color:var(--txt);">Na Base / Emissora</strong></div>
+          </div>
+          <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border-lt);font-size:12px;">
+            <span style="color:var(--muted);font-size:10.5px;display:block;">Observações Técnicas:</span>
+            <span id="ficha-eq-obs" style="color:var(--txt2);"></span>
+          </div>
+          <div id="ficha-eq-tags" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"></div>
         </div>
-        <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:10px;text-align:center;">
-          <div id="ficha-kpi-resolvidas" style="font-size:18px;font-weight:800;color:#15803D;">0</div>
-          <div style="font-size:10.5px;color:#166534;font-weight:600;">Manutenções Concluídas</div>
-        </div>
-        <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:10px;text-align:center;">
-          <div id="ficha-kpi-tx" style="font-size:18px;font-weight:800;color:#0071E3;">0</div>
-          <div style="font-size:10.5px;color:#1E40AF;font-weight:600;">Transmissões no CTRS</div>
-        </div>
-        <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:8px;padding:10px;text-align:center;">
-          <div id="ficha-kpi-saude" style="font-size:18px;font-weight:800;color:#059669;">100%</div>
-          <div style="font-size:10.5px;color:var(--muted);font-weight:600;">Disponibilidade</div>
+        <div id="ficha-eq-aquisicao-section" class="eq-section-box"></div>
+        <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:10px;">
+          <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:8px;padding:10px;text-align:center;">
+            <div id="ficha-kpi-ocs" style="font-size:18px;font-weight:800;color:var(--txt);">0</div>
+            <div style="font-size:10.5px;color:var(--muted);font-weight:600;">Total Ocorrências</div>
+          </div>
+          <div style="background:#F0FDF4;border:1px solid #BBF7D0;border-radius:8px;padding:10px;text-align:center;">
+            <div id="ficha-kpi-resolvidas" style="font-size:18px;font-weight:800;color:#15803D;">0</div>
+            <div style="font-size:10.5px;color:#166534;font-weight:600;">Resolvidas</div>
+          </div>
+          <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:10px;text-align:center;">
+            <div id="ficha-kpi-tx" style="font-size:18px;font-weight:800;color:#0071E3;">0</div>
+            <div style="font-size:10.5px;color:#1E40AF;font-weight:600;">Transmissões CTRS</div>
+          </div>
+          <div style="background:#FFFFFF;border:1px solid var(--border);border-radius:8px;padding:10px;text-align:center;">
+            <div id="ficha-kpi-saude" style="font-size:18px;font-weight:800;color:#059669;">100%</div>
+            <div style="font-size:10.5px;color:var(--muted);font-weight:600;">Disponibilidade</div>
+          </div>
         </div>
       </div>
-      <div id="ficha-eq-liveu-section" style="flex-shrink:0;display:none;background:#FFFFFF;border:1px solid #BFDBFE;border-radius:10px;overflow:hidden;"></div>
-      <div id="ficha-eq-rede-section" style="flex-shrink:0;display:none;background:#FFFFFF;border:1px solid #A7F3D0;border-radius:10px;overflow:hidden;"></div>
-      <div id="ficha-eq-audit-section" style="flex-shrink:0;display:none;background:#FFFFFF;border:1px solid var(--border);border-radius:10px;overflow:hidden;"></div>
-      <div style="flex-shrink:0;">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-          <div style="font-size:11.5px;font-weight:700;color:var(--txt);text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:6px;">
-            <i data-lucide="history" style="width:14px;height:14px;color:var(--blue);"></i>
-            <span>Histórico de Ocorrências e Intervenções deste Equipamento</span>
-          </div>
-          <div class="pills pills-sm" role="tablist" aria-label="Filtrar histórico do equipamento">
-            <button type="button" id="btn-ficha-eq-todos" data-filter="todos" class="pill on" onclick="filtrarTimelineFichaEquipamento('todos')">
-              Todos (<span id="ficha-eq-cnt-todos">0</span>)
-            </button>
-            <button type="button" id="btn-ficha-eq-oc" data-filter="ocorrencia" class="pill" onclick="filtrarTimelineFichaEquipamento('ocorrencia')">
-              <i data-lucide="wrench" style="width:11px;height:11px;"></i>
-              Ocorrências (<span id="ficha-eq-cnt-oc">0</span>)
-            </button>
-            <button type="button" id="btn-ficha-eq-rel" data-filter="relatorio" class="pill" onclick="filtrarTimelineFichaEquipamento('relatorio')">
-              <i data-lucide="radio" style="width:11px;height:11px;"></i>
-              Relatórios (<span id="ficha-eq-cnt-rel">0</span>)
-            </button>
-          </div>
+
+      <!-- ABA 2: FICHA TÉCNICA DINÂMICA -->
+      <div id="ficha-panel-tecnica" class="eq-ficha-panel">
+        <div id="ficha-eq-liveu-section" style="display:none;background:#FFFFFF;border:1px solid #BFDBFE;border-radius:10px;overflow:hidden;"></div>
+        <div id="ficha-eq-rede-section" style="display:none;background:#FFFFFF;border:1px solid #A7F3D0;border-radius:10px;overflow:hidden;"></div>
+        <div id="ficha-eq-rf-section" style="display:none;background:#FFFFFF;border:1px solid #FDE68A;border-radius:10px;overflow:hidden;"></div>
+        <div id="ficha-eq-estudio-section" style="display:none;background:#FFFFFF;border:1px solid #DDD6FE;border-radius:10px;overflow:hidden;"></div>
+        <div id="ficha-eq-tecnica-vazia" style="display:none;text-align:center;padding:28px 16px;background:#F8FAFC;border:1px dashed var(--border);border-radius:10px;color:var(--muted);font-size:12.5px;">
+          Nenhuma ficha técnica especializada cadastrada ainda. Clique em <strong>Modificar Dados</strong> para preencher LiveU, Rede/IP, RF ou Estúdio.
         </div>
-        <div id="ficha-eq-timeline" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <!-- ABA 3: MANUTENÇÃO & RMA -->
+      <div id="ficha-panel-manutencao" class="eq-ficha-panel">
+        <div id="ficha-eq-rma-box"></div>
+        <div id="ficha-eq-preventiva-box"></div>
+        <div id="ficha-eq-manutencao-lista" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <!-- ABA 4: EMPRÉSTIMO / CHECK-OUT -->
+      <div id="ficha-panel-custodia" class="eq-ficha-panel">
+        <div id="ficha-eq-custodia-box"></div>
+        <div id="ficha-eq-custodia-lista" style="display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+
+      <!-- ABA 5: HISTÓRICO & SAÚDE (MTBF) -->
+      <div id="ficha-panel-historico" class="eq-ficha-panel">
+        <div id="ficha-eq-mtbf-box" class="eq-section-box"></div>
+        <div id="ficha-eq-audit-section" style="display:none;background:#FFFFFF;border:1px solid var(--border);border-radius:10px;overflow:hidden;"></div>
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+            <div style="font-size:11.5px;font-weight:700;color:var(--txt);text-transform:uppercase;letter-spacing:.04em;display:flex;align-items:center;gap:6px;">
+              <i data-lucide="history" style="width:14px;height:14px;color:var(--blue);"></i>
+              <span>Linha do Tempo Completa</span>
+            </div>
+            <div class="pills pills-sm" role="tablist" aria-label="Filtrar histórico do equipamento">
+              <button type="button" id="btn-ficha-eq-todos" data-filter="todos" class="pill on" onclick="filtrarTimelineFichaEquipamento('todos')">
+                Todos (<span id="ficha-eq-cnt-todos">0</span>)
+              </button>
+              <button type="button" id="btn-ficha-eq-oc" data-filter="ocorrencia" class="pill" onclick="filtrarTimelineFichaEquipamento('ocorrencia')">
+                <i data-lucide="wrench" style="width:11px;height:11px;"></i>
+                Ocorrências (<span id="ficha-eq-cnt-oc">0</span>)
+              </button>
+              <button type="button" id="btn-ficha-eq-rel" data-filter="relatorio" class="pill" onclick="filtrarTimelineFichaEquipamento('relatorio')">
+                <i data-lucide="radio" style="width:11px;height:11px;"></i>
+                Relatórios (<span id="ficha-eq-cnt-rel">0</span>)
+              </button>
+            </div>
+          </div>
+          <div id="ficha-eq-timeline" style="display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
       </div>
     </div>
     <div class="modal-footer" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" id="btn-ficha-editar" class="btn btn-ghost btn-sm" style="display:inline-flex;align-items:center;gap:5px;">
-          <i data-lucide="edit-3" style="width:13px;height:13px;"></i> Modificar Dados
+          <i data-lucide="edit-3" style="width:13px;height:13px;"></i> Modificar
         </button>
         <button type="button" id="btn-ficha-toggle-status" class="btn btn-ghost btn-sm" style="display:inline-flex;align-items:center;gap:5px;font-weight:600;">
-          <i data-lucide="refresh-cw" style="width:13px;height:13px;"></i> Alternar Manutenção
+          <i data-lucide="refresh-cw" style="width:13px;height:13px;"></i> Manutenção
         </button>
         <button type="button" id="btn-ficha-excluir" class="btn btn-ghost btn-sm" style="color:var(--red);display:inline-flex;align-items:center;gap:5px;">
           <i data-lucide="trash-2" style="width:13px;height:13px;"></i> Excluir
@@ -1077,10 +1242,7 @@
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" id="btn-ficha-copiar" class="btn btn-ghost btn-sm" onclick="copiarFichaEquipamento()" style="border:1px solid var(--border);display:inline-flex;align-items:center;gap:5px;">
-          <i data-lucide="copy" style="width:13px;height:13px;"></i> Copiar Ficha
-        </button>
-        <button type="button" id="btn-ficha-imprimir" class="btn btn-ghost btn-sm" onclick="imprimirFichaEquipamento()" style="border:1px solid var(--border);display:inline-flex;align-items:center;gap:5px;">
-          <i data-lucide="printer" style="width:13px;height:13px;"></i> PDF
+          <i data-lucide="copy" style="width:13px;height:13px;"></i> Copiar
         </button>
         <button type="button" id="btn-ficha-nova-oc" class="btn btn-sm" style="background:#FFFBEB;color:#B45309;border:1px solid #FDE68A;font-weight:600;display:inline-flex;align-items:center;gap:5px;">
           <i data-lucide="alert-triangle" style="width:13px;height:13px;"></i> Abrir Ocorrência
@@ -1177,6 +1339,135 @@
     <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;">
       <button type="button" class="btn btn-ghost" onclick="fecharPopup('popup-eq-tag-rede')">Cancelar</button>
       <button type="button" class="btn btn-primary" onclick="salvarDadosModalTagRede()" style="background:#059669;border-color:#059669;">Aplicar Dados Rede/Fibra</button>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="popup-eq-rma" hidden role="dialog" aria-modal="true" aria-labelledby="eq-rma-title">
+  <div class="modal" style="max-width:520px;width:95vw;">
+    <div class="modal-header">
+      <div class="modal-icon" style="background:#DC2626;">
+        <i data-lucide="package-open" style="width:17px;height:17px;color:#fff;stroke-width:2;"></i>
+      </div>
+      <div style="flex:1;">
+        <h3 class="modal-title" id="eq-rma-title">Enviar para Assistência Externa / RMA</h3>
+        <p class="modal-subtitle" id="eq-rma-sub">Controle de OS, previsão de retorno, custo e laudo técnico</p>
+      </div>
+      <button type="button" class="modal-close-btn" onclick="fecharPopup('popup-eq-rma')" title="Fechar"><i data-lucide="x" style="width:15px;height:15px;"></i></button>
+    </div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="fg2">
+        <div class="frow">
+          <label for="eq-rma-fornecedor">Assistência / Fornecedor *</label>
+          <input id="eq-rma-fornecedor" type="text" placeholder="Ex: LiveU Brasil / Sony Autorizada" />
+        </div>
+        <div class="frow">
+          <label for="eq-rma-os">Nº RMA / Ordem de Serviço</label>
+          <input id="eq-rma-os" type="text" placeholder="Ex: RMA-2026-0419" style="font-family:monospace;" />
+        </div>
+      </div>
+      <div class="fg2">
+        <div class="frow">
+          <label for="eq-rma-envio">Data de Envio</label>
+          <input id="eq-rma-envio" type="date" />
+        </div>
+        <div class="frow">
+          <label for="eq-rma-previsao">Previsão de Retorno</label>
+          <input id="eq-rma-previsao" type="date" />
+        </div>
+      </div>
+      <div class="fg2">
+        <div class="frow">
+          <label for="eq-rma-custo">Custo Estimado / Orçamento (R$)</label>
+          <input id="eq-rma-custo" type="text" placeholder="Ex: Em garantia ou 2.400,00" />
+        </div>
+        <div class="frow">
+          <label for="eq-rma-nf-remessa">NF de Remessa / Rastreio</label>
+          <input id="eq-rma-nf-remessa" type="text" placeholder="Ex: NF-Rem 1842 · Sedex..." />
+        </div>
+      </div>
+      <div class="frow">
+        <label for="eq-rma-motivo">Defeito Relatado / Observações *</label>
+        <textarea id="eq-rma-motivo" rows="3" placeholder="Descreva o defeito constatado e acessórios enviados junto..."></textarea>
+      </div>
+    </div>
+    <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="btn btn-ghost" onclick="fecharPopup('popup-eq-rma')">Cancelar</button>
+      <button type="button" id="btn-confirmar-eq-rma" class="btn btn-primary" onclick="salvarEnvioRMAEquipamento()" style="background:#DC2626;border-color:#DC2626;">Registrar Envio RMA</button>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="popup-eq-checkout" hidden role="dialog" aria-modal="true" aria-labelledby="eq-co-title">
+  <div class="modal" style="max-width:500px;width:95vw;">
+    <div class="modal-header">
+      <div class="modal-icon" style="background:#4F46E5;">
+        <i data-lucide="briefcase" style="width:17px;height:17px;color:#fff;stroke-width:2;"></i>
+      </div>
+      <div style="flex:1;">
+        <h3 class="modal-title" id="eq-co-title">Registrar Saída / Empréstimo (Externa)</h3>
+        <p class="modal-subtitle" id="eq-co-sub">Controle de custódia para reportagem externa, eventos ou empréstimo interno</p>
+      </div>
+      <button type="button" class="modal-close-btn" onclick="fecharPopup('popup-eq-checkout')" title="Fechar"><i data-lucide="x" style="width:15px;height:15px;"></i></button>
+    </div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;">
+      <div class="fg2">
+        <div class="frow">
+          <label for="eq-co-responsavel">Retirado Por (Repórter / RC / Técnico) *</label>
+          <input id="eq-co-responsavel" type="text" placeholder="Ex: João Silva (RC)" />
+        </div>
+        <div class="frow">
+          <label for="eq-co-previsao">Previsão de Devolução</label>
+          <input id="eq-co-previsao" type="datetime-local" />
+        </div>
+      </div>
+      <div class="frow">
+        <label for="eq-co-pauta">Pauta / Evento / Destino *</label>
+        <input id="eq-co-pauta" type="text" placeholder="Ex: Link ao vivo MG1 — Câmara Municipal" />
+      </div>
+      <div class="frow">
+        <label for="eq-co-acessorios">Acessórios Levados (Conferência)</label>
+        <input id="eq-co-acessorios" type="text" placeholder="Ex: Mochila, fonte AC, 2 baterias, cabo SDI, microfone" />
+      </div>
+    </div>
+    <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="btn btn-ghost" onclick="fecharPopup('popup-eq-checkout')">Cancelar</button>
+      <button type="button" id="btn-confirmar-eq-checkout" class="btn btn-primary" onclick="salvarCheckoutEquipamento()" style="background:#4F46E5;border-color:#4F46E5;">Confirmar Retirada</button>
+    </div>
+  </div>
+</div>
+<div class="overlay" id="popup-eq-import-csv" hidden role="dialog" aria-modal="true" aria-labelledby="eq-csv-title">
+  <div class="modal modal-lg" style="max-width:680px;width:95vw;">
+    <div class="modal-header">
+      <div class="modal-icon" style="background:#059669;">
+        <i data-lucide="file-spreadsheet" style="width:17px;height:17px;color:#fff;stroke-width:2;"></i>
+      </div>
+      <div style="flex:1;">
+        <h3 class="modal-title" id="eq-csv-title">Importar Inventário em Massa (CSV)</h3>
+        <p class="modal-subtitle">Carregue uma planilha CSV para cadastrar ou atualizar múltiplos equipamentos no Supabase</p>
+      </div>
+      <button type="button" class="modal-close-btn" onclick="fecharPopup('popup-eq-import-csv')" title="Fechar"><i data-lucide="x" style="width:15px;height:15px;"></i></button>
+    </div>
+    <div class="modal-body" style="display:flex;flex-direction:column;gap:12px;max-height:70vh;overflow-y:auto;">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 12px;background:#F0FDF4;border:1px solid #BBF7D0;border-radius:9px;">
+        <div style="font-size:11.5px;color:#166534;">
+          Use separador <code>;</code> ou <code>,</code>. Colunas aceitas: <code>nome;categoria;codigo_patrimonio;numero_serie;fabricante_modelo;setor_local;rack_posicao;criticidade;tags;obs_tecnicas</code>
+        </div>
+        <button type="button" class="btn btn-ghost btn-xs" onclick="baixarModeloCSVEquipamentos()" style="background:#FFFFFF;border:1px solid #86EFAC;color:#15803D;font-weight:700;display:inline-flex;align-items:center;gap:4px;">
+          <i data-lucide="download" style="width:12px;height:12px;"></i> Baixar Modelo CSV
+        </button>
+      </div>
+      <div class="frow">
+        <label for="eq-csv-file">Selecionar arquivo .CSV</label>
+        <input id="eq-csv-file" type="file" accept=".csv,text/csv" onchange="lerArquivoCSVEquipamentos(this)" />
+      </div>
+      <div class="frow">
+        <label for="eq-csv-text">Ou cole as linhas CSV aqui</label>
+        <textarea id="eq-csv-text" rows="5" placeholder="nome;categoria;codigo_patrimonio;numero_serie;fabricante_modelo;setor_local;rack_posicao;criticidade;tags;obs_tecnicas" oninput="analisarPreviewCSVEquipamentos()"></textarea>
+      </div>
+      <div id="eq-csv-preview" style="font-size:12px;color:var(--muted);"></div>
+    </div>
+    <div class="modal-footer" style="display:flex;justify-content:flex-end;gap:8px;">
+      <button type="button" class="btn btn-ghost" onclick="fecharPopup('popup-eq-import-csv')">Cancelar</button>
+      <button type="button" id="btn-confirmar-import-csv" class="btn btn-primary" onclick="executarImportacaoCSVEquipamentos()" disabled style="background:#059669;border-color:#059669;">Importar no Banco</button>
     </div>
   </div>
 </div>
@@ -3098,56 +3389,112 @@
   </main>
   <main class="page" id="page-equipamentos" aria-label="Catálogo de Equipamentos">
     <div class="scroll-area">
-      <div class="dash-card" style="padding:16px 20px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;background:#FFFFFF;border:1px solid var(--border);">
+      <div class="eq-header-bar">
         <div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <div class="stat-icon-capsule sc-b" style="width:30px;height:30px;border-radius:8px;">
-              <i data-lucide="cpu" style="width:16px;height:16px;stroke-width:2.2;"></i>
+          <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;">
+            <div class="stat-icon-capsule sc-b" style="width:32px;height:32px;border-radius:9px;">
+              <i data-lucide="cpu" style="width:17px;height:17px;stroke-width:2.2;"></i>
             </div>
-            <h2 style="font-size:16px;font-weight:800;margin:0;color:var(--txt);">
-              Inventário de Equipamentos & Ficheiro de Vida
+            <h2 style="font-size:16.5px;font-weight:800;margin:0;color:var(--txt);">
+              Gestão de Equipamentos &amp; Ficha de Vida
             </h2>
+            <span id="eq-sync-status-pill" class="eq-sync-pill" title="Status da sincronização com o PostgreSQL">
+              <i data-lucide="database" style="width:12px;height:12px;"></i> Aguardando sync
+            </span>
           </div>
-          <div style="font-size:12px;color:var(--muted);margin-top:3px;">
-            Todos os equipamentos cadastrados aqui aparecem automaticamente nos relatórios e ocorrências · Praça: <strong id="eq-catalogo-praca-badge" style="color:var(--blue);">Juiz de Fora</strong>
+          <div style="font-size:12px;color:var(--muted);margin-top:4px;">
+            Inventário técnico, fichas LiveU/Rede/RF, manutenção RMA e empréstimos de externa · Praça: <strong id="eq-catalogo-praca-badge" style="color:var(--blue);">Juiz de Fora</strong>
           </div>
         </div>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button type="button" class="btn btn-primary btn-sm" onclick="abrirModalCadastroEquipamento()" style="display:inline-flex;align-items:center;gap:6px;padding:8px 16px;font-weight:700;">
+        <div class="eq-header-actions">
+          <button type="button" class="btn btn-ghost btn-sm" onclick="abrirModalImportarCSVEquipamentos()" style="border:1px solid var(--border);display:inline-flex;align-items:center;gap:5px;font-weight:600;" title="Importar equipamentos em lote via CSV">
+            <i data-lucide="upload" style="width:13px;height:13px;"></i> Importar CSV
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" onclick="exportarCSVEquipamentos()" style="border:1px solid var(--border);display:inline-flex;align-items:center;gap:5px;font-weight:600;" title="Exportar lista filtrada em planilha CSV">
+            <i data-lucide="download" style="width:13px;height:13px;"></i> Exportar
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="abrirModalCadastroEquipamento()" style="display:inline-flex;align-items:center;gap:6px;padding:8px 15px;font-weight:700;">
             <i data-lucide="plus" style="width:15px;height:15px;stroke-width:2.5;"></i>
-            Cadastrar Equipamento
+            Novo Equipamento
           </button>
         </div>
       </div>
-      <div class="stats-row-3" style="margin-bottom:16px;">
-        <div class="stat-card">
-          <div class="stat-icon-capsule sc-b"><i data-lucide="layers" style="width:18px;height:18px;"></i></div>
+
+      <div class="eq-kpi-grid">
+        <button type="button" class="eq-kpi-card active-kpi" data-eq-kpi="todos" onclick="filtrarEquipamentosPorKPI('todos')">
+          <div class="stat-icon-capsule sc-b"><i data-lucide="layers" style="width:17px;height:17px;"></i></div>
           <div class="stat-info">
             <div id="eq-kpi-total" class="stat-num sn-b">0</div>
-            <div class="stat-lbl">Total de Equipamentos na Praça</div>
+            <div class="stat-lbl">Total na Praça</div>
           </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon-capsule sc-g"><i data-lucide="check-circle-2" style="width:18px;height:18px;"></i></div>
+        </button>
+        <button type="button" class="eq-kpi-card" data-eq-kpi="operacional" onclick="filtrarEquipamentosPorKPI('operacional')">
+          <div class="stat-icon-capsule sc-g"><i data-lucide="check-circle-2" style="width:17px;height:17px;"></i></div>
           <div class="stat-info">
             <div id="eq-kpi-operacional" class="stat-num sn-g">0</div>
-            <div class="stat-lbl">100% Operacionais</div>
+            <div class="stat-lbl">Operacionais</div>
           </div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-icon-capsule sc-y"><i data-lucide="alert-triangle" style="width:18px;height:18px;"></i></div>
+        </button>
+        <button type="button" class="eq-kpi-card" data-eq-kpi="atencao" onclick="filtrarEquipamentosPorKPI('atencao')">
+          <div class="stat-icon-capsule sc-y"><i data-lucide="alert-triangle" style="width:17px;height:17px;"></i></div>
           <div class="stat-info">
             <div id="eq-kpi-atencao" class="stat-num sn-y">0</div>
-            <div class="stat-lbl">Com Ocorrência / Em Observação</div>
+            <div class="stat-lbl">Ocorrência / Obs.</div>
+          </div>
+        </button>
+        <button type="button" class="eq-kpi-card" data-eq-kpi="manutencao" onclick="filtrarEquipamentosPorKPI('manutencao')">
+          <div class="stat-icon-capsule sc-r"><i data-lucide="wrench" style="width:17px;height:17px;"></i></div>
+          <div class="stat-info">
+            <div id="eq-kpi-manutencao" class="stat-num sn-r">0</div>
+            <div class="stat-lbl">Manutenção / RMA</div>
+          </div>
+        </button>
+        <button type="button" class="eq-kpi-card" data-eq-kpi="externa" onclick="filtrarEquipamentosPorKPI('externa')">
+          <div class="stat-icon-capsule" style="background:#EEF2FF;color:#4F46E5;"><i data-lucide="briefcase" style="width:17px;height:17px;"></i></div>
+          <div class="stat-info">
+            <div id="eq-kpi-externa" class="stat-num" style="color:#4F46E5;">0</div>
+            <div class="stat-lbl">Em Externa / Alerta</div>
+          </div>
+        </button>
+      </div>
+
+      <div class="eq-toolbar">
+        <div class="eq-toolbar-row">
+          <div class="eq-search-wrap">
+            <i data-lucide="search" style="width:15px;height:15px;color:var(--muted);position:absolute;left:11px;top:50%;transform:translateY(-50%);pointer-events:none;"></i>
+            <input id="eq-catalogo-search" type="text" placeholder="Buscar por nome, patrimônio, S/N, IP, chip, telefone, IMEI, rack, modelo ou responsável..." oninput="renderCatalogoEquipamentos()" />
+          </div>
+          <select id="eq-filtro-status" class="eq-filter-select" onchange="renderCatalogoEquipamentos()" aria-label="Filtrar por status">
+            <option value="todos">Todos os Status</option>
+            <option value="operacional">🟢 Operacional</option>
+            <option value="atencao">🟡 Com Ocorrência</option>
+            <option value="observacao">👁️ Em Observação</option>
+            <option value="manutencao">🔧 Manutenção Interna</option>
+            <option value="rma">📦 Assistência Externa (RMA)</option>
+            <option value="externa">🎒 Em Externa (Check-out)</option>
+            <option value="alerta_prev">⏰ Garantia / Preventiva</option>
+            <option value="backup">⚪ Reserva / Backup</option>
+            <option value="baixado">⛔ Baixado</option>
+          </select>
+          <select id="eq-filtro-criticidade" class="eq-filter-select" onchange="renderCatalogoEquipamentos()" aria-label="Filtrar por criticidade">
+            <option value="todos">Todas Criticidades</option>
+            <option value="critico">🔴 Crítico (No Ar)</option>
+            <option value="alto">🟠 Alta</option>
+            <option value="normal">⚪ Normal</option>
+          </select>
+          <select id="eq-filtro-setor" class="eq-filter-select" onchange="renderCatalogoEquipamentos()" aria-label="Filtrar por setor">
+            <option value="todos">Todos os Setores</option>
+          </select>
+          <div class="eq-view-toggle" role="group" aria-label="Modo de visualização">
+            <button type="button" id="eq-view-btn-cards" class="eq-view-btn on" onclick="definirModoVisualizacaoEquipamentos('cards')">
+              <i data-lucide="layout-grid" style="width:13px;height:13px;"></i> Cards
+            </button>
+            <button type="button" id="eq-view-btn-table" class="eq-view-btn" onclick="definirModoVisualizacaoEquipamentos('table')">
+              <i data-lucide="table-2" style="width:13px;height:13px;"></i> Tabela
+            </button>
           </div>
         </div>
-      </div>
-      <div class="form-card" style="margin-bottom:16px;padding:14px 16px;">
-        <div style="display:flex;flex-direction:column;gap:10px;">
-          <div style="position:relative;">
-            <i data-lucide="search" style="width:16px;height:16px;color:var(--muted);position:absolute;left:10px;top:50%;transform:translateY(-50%);pointer-events:none;"></i>
-            <input id="eq-catalogo-search" type="text" placeholder="Pesquisar por nome, ID/Plaqueta, Série, chip, telefone, IMEI, operadora ou tag..." oninput="renderCatalogoEquipamentos()" style="padding-left:34px;width:100%;font-size:13px;height:38px;border-radius:var(--r-md);border:1px solid rgba(0,0,0,0.12);background:#FFFFFF;" />
-          </div>
+        <div class="eq-toolbar-row" style="justify-content:space-between;">
           <div class="pills" role="tablist">
             <button type="button" class="pill on" onclick="filtrarEquipamentosPorTag('todos', this)">Todos</button>
             <button type="button" class="pill" onclick="filtrarEquipamentosPorTag('LiveU', this)">LiveU</button>
@@ -3155,16 +3502,18 @@
             <button type="button" class="pill" onclick="filtrarEquipamentosPorTag('Estúdio', this)">Estúdio</button>
             <button type="button" class="pill" onclick="filtrarEquipamentosPorTag('Rede/Fibra', this)">Rede/Fibra</button>
             <button type="button" class="pill" onclick="filtrarEquipamentosPorTag('RF', this)">RF</button>
-            <button type="button" class="pill" onclick="filtrarEquipamentosPorTag('Áudio', this)">Audio</button>
+            <button type="button" class="pill" onclick="filtrarEquipamentosPorTag('Áudio', this)">Áudio</button>
+            <button type="button" class="pill" onclick="filtrarEquipamentosPorTag('TI', this)">TI</button>
           </div>
+          <span id="eq-contador-filtrados" style="font-size:11.5px;color:var(--muted);font-weight:600;"></span>
         </div>
       </div>
-      <div id="equipamentos-catalogo-grid" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(290px, 1fr));gap:14px;margin-bottom:24px;">
-      </div>
+
+      <div id="equipamentos-catalogo-grid" class="eq-grid-cards"></div>
     </div>
   </main>
 </div>
 <script src="config.js" onerror="window.ENV_CONFIG=window.ENV_CONFIG||{};"></script>
-<script src="script.js?v=22.0"></script>
+<script src="script.js?v=24.4"></script>
 </body>
 </html>

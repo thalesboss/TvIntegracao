@@ -195,14 +195,17 @@
       }
 
       var anexosCompra = (Store.uploadedFilesStore['req-previews'] || []).map(function (a) {
-        return {
+        var obj = {
           id: a.id || ('med_' + Date.now()),
           name: a.name || 'Proposta Anexa',
           type: a.type || '',
-          size: a.size || 0,
-          dataUrl: a.dataUrl || a.url || ''
+          size: a.size || 0
         };
-      }).filter(function (a) { return !!a.dataUrl; });
+        if (a.url) obj.url = a.url;
+        if (a.storagePath) obj.storagePath = a.storagePath;
+        if (!a.url && a.dataUrl) obj.dataUrl = a.dataUrl;
+        return obj;
+      }).filter(function (a) { return !!(a.url || a.dataUrl); });
 
       var titulo = 'Requisição de Compra — ' + praca + ' (' + carater + ')';
       var descCompleta = 'Justificativa: ' + motivo + '\n' +
@@ -229,7 +232,7 @@
       Store.historicoSeedData = [novoHist].concat(Store.historicoSeedData);
       window.saveHistorico(Store.historicoSeedData, novoHist);
       limparFormularioCompras(false);
-      window.renderAll(true);
+      app.requestRender(true);
       if (typeof window.adicionarNotificacao === 'function') {
         window.adicionarNotificacao('Requisição de Compra Enviada', titulo + ' cadastrada para aprovação.', 'success');
       }
@@ -239,8 +242,8 @@
     }
     window.enviarRequisicaoCompra = enviarRequisicaoCompra;
 
-    if (typeof window.registrarAutosaveListener === 'function') {
-      window.registrarAutosaveListener('page-compras-vendas', salvarRascunhoCompra);
+    if (app.UI && typeof app.UI.registrarAutosaveListener === 'function') {
+      app.UI.registrarAutosaveListener('page-compras-vendas', salvarRascunhoCompra);
     }
   });
 })(window, document, window.TVApp);

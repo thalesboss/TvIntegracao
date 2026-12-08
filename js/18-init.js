@@ -88,6 +88,9 @@
       if (typeof window.obterOuCriarOperadorPorNome === 'function') {
         try { window.obterOuCriarOperadorPorNome(savedUserName); } catch (e) {}
       }
+      if (typeof window.revalidarSessaoOperadorNoBanco === 'function') {
+        try { window.revalidarSessaoOperadorNoBanco(); } catch (e) {}
+      }
       if (typeof window.abrirPopup === 'function') window.abrirPopup('popup-entrada');
     }
   });

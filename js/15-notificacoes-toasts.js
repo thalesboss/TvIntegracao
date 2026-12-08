@@ -157,12 +157,16 @@
       var closeBtn = toastEl.querySelector('.toast-close');
       if (closeBtn) closeBtn.onclick = fecharComAnimacao;
       container.appendChild(toastEl);
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(toastEl);
       setTimeout(function () {
         if (toastEl.parentNode) fecharComAnimacao();
       }, 4500);
     }
     window.mostrarToast = mostrarToast;
+    EventBus.on('ui:toast', function (payload) {
+      if (!payload) return;
+      mostrarToast(payload.titulo, payload.mensagem, payload.tipo);
+    });
 
     function adicionarNotificacao(titulo, mensagem, tipo, exibirToast, chaveAutomatica) {
       if (chaveAutomatica && Array.isArray(Store.notificacoesDispensadas) && Store.notificacoesDispensadas.includes(chaveAutomatica)) {
@@ -173,7 +177,7 @@
         id: 'notif_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
         titulo: titulo || 'Notificação do Sistema',
         msg: mensagem || '',
-        tempo: window.formatDataHoraLocal(),
+        tempo: app.Utils.formatDataHoraLocal(),
         tipo: tipoNorm,
         lida: false,
         chaveAutomatica: chaveAutomatica || null,
@@ -232,7 +236,7 @@
       var idsNaLixeira = (Store.lixeiraData || []).map(function (item) { return item.id; });
       if (isNotifPrefAtiva('notifAtrasada', true)) {
         (Store.ocorrencias || []).forEach(function (oc) {
-          if (oc && oc.status === 'aberta' && !String(oc.id).startsWith('oc_init_') && !idsNaLixeira.includes(oc.id) && (typeof window.pertenceAPracaAtiva !== 'function' || window.pertenceAPracaAtiva(oc)) && window.isOcorrenciaVencida(oc)) {
+          if (oc && oc.status === 'aberta' && !String(oc.id).startsWith('oc_init_') && !idsNaLixeira.includes(oc.id) && (typeof window.pertenceAPracaAtiva !== 'function' || window.pertenceAPracaAtiva(oc)) && app.Utils.isOcorrenciaVencida(oc)) {
             var chaveOc = 'vencida_' + oc.id + '_' + (oc.prazo || '');
             var tit = '⚠️ Prazo Expirado: ' + (oc.titulo || 'Ocorrência');
             var msg = 'A ocorrência para "' + (oc.local || 'Central Técnica') + '" ultrapassou o horário estipulado (' + (oc.prazo || 'Prazo vencido') + ') e requer atenção.';
@@ -267,7 +271,7 @@
             '<p style="color:var(--txt);font-size:13.5px;font-weight:600;">Nenhuma notificação</p>' +
             '<p style="color:var(--muted);font-size:11.5px;margin-top:2px;">Alertas do sistema, prazos de ocorrências e avisos de turno aparecerão aqui.</p>' +
           '</div>';
-        if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+        if (app.UI) app.UI.refreshIcons(container);
         return;
       }
       container.innerHTML = daPraca.map(function (n) {
@@ -297,7 +301,7 @@
           '</div>'
         );
       }).join('');
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(container);
     }
     window.renderNotificacoes = renderNotificacoes;
 
@@ -313,7 +317,7 @@
       atualizarBadgesNotificacoes();
       renderNotificacoes();
       window.abrirPopup('popup-notificacoes');
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(document.getElementById('popup-notificacoes'));
       if (teveNaoLidas) marcarTodasLidasNuvem();
     }
     window.abrirNotificacoes = abrirNotificacoes;

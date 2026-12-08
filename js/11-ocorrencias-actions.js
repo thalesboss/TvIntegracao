@@ -41,9 +41,7 @@
         iconBox.classList.remove('icon-green', 'icon-blue');
         iconBox.classList.add(isObs ? 'icon-blue' : 'icon-green');
       }
-      if (typeof window.lucide !== 'undefined' && window.lucide.createIcons) {
-        try { window.lucide.createIcons(); } catch (e) {}
-      }
+      if (app.UI) app.UI.refreshIcons(document.getElementById('popup-nova-oc'));
     }
 
     function abrirNovaObservacao() {
@@ -58,6 +56,11 @@
     window.abrirNovaObservacao = abrirNovaObservacao;
 
     if (app.EventBus && typeof app.EventBus.on === 'function') {
+      app.EventBus.on('popup:opened', function (ev) {
+        if (ev && (ev.id === 'popup-nova-oc' || ev.id === 'popup-editar-oc') && typeof window.atualizarSelectEquipamentosNovaOc === 'function') {
+          window.atualizarSelectEquipamentosNovaOc();
+        }
+      });
       app.EventBus.on('popup:closed', function (ev) {
         if (ev && ev.id === 'popup-nova-oc' && _modoNovaModal !== 'ocorrencia') {
           configurarModoNovaModal('ocorrencia');
@@ -242,7 +245,7 @@
           novo.prio === 'Alta' ? 'warning' : 'info'
         );
       }
-      window.renderAll(true);
+      app.requestRender(true);
 
       if (novaTitulo) novaTitulo.value = '';
       if (novaDesc)   novaDesc.value   = '';
@@ -501,7 +504,7 @@
       });
       window.save(Store.ocorrencias, Store.ocorrencias[idx], false);
       window.fecharPopup('popup-editar-oc');
-      window.renderAll(true);
+      app.requestRender(true);
       if (typeof window.mostrarToast === 'function') {
         window.mostrarToast('Ocorrência Atualizada', 'As alterações de ' + usuarioLogado + ' foram salvas e sincronizadas.', 'success');
       }

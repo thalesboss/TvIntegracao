@@ -244,14 +244,17 @@
 
       var anexosBrutos = Array.isArray(Store.uploadedFilesStore['rec-previews']) ? Store.uploadedFilesStore['rec-previews'] : [];
       var anexosRec = anexosBrutos.map(function (a) {
-        return {
+        var obj = {
           id: a.id || ('med_' + Date.now() + '_' + Math.floor(Math.random() * 1000)),
           name: a.name || 'Arquivo Anexo',
           type: a.type || '',
-          size: a.size || 0,
-          dataUrl: a.dataUrl || a.url || ''
+          size: a.size || 0
         };
-      }).filter(function (a) { return !!a.dataUrl; });
+        if (a.url) obj.url = a.url;
+        if (a.storagePath) obj.storagePath = a.storagePath;
+        if (!a.url && a.dataUrl) obj.dataUrl = a.dataUrl;
+        return obj;
+      }).filter(function (a) { return !!(a.url || a.dataUrl); });
 
       var pracaRec = (typeof window.getPracaAtual === 'function') ? window.getPracaAtual() : 'Juiz de Fora';
       var dadosRecebimento = {
@@ -292,7 +295,7 @@
         qtdCatalogo = window.registrarMateriaisRecebidosNoCatalogo(materiaisDetalhados, dadosRecebimento, false) || 0;
       }
       limparFormularioRecebimento(false);
-      window.renderAll(true);
+      app.requestRender(true);
       var msgExtraCat = qtdCatalogo > 0 ? (' e ' + qtdCatalogo + ' equipamento(s) cadastrado(s) na aba Equipamentos.') : '.';
       if (typeof window.mostrarToast === 'function') {
         window.mostrarToast('Recebimento Registrado', 'Salvo no Histórico com anexos' + msgExtraCat, 'success');
@@ -300,8 +303,8 @@
     }
     window.enviarRecebimento = enviarRecebimento;
 
-    if (typeof window.registrarAutosaveListener === 'function') {
-      window.registrarAutosaveListener('page-recebimento', salvarRascunhoRecebimento);
+    if (app.UI && typeof app.UI.registrarAutosaveListener === 'function') {
+      app.UI.registrarAutosaveListener('page-recebimento', salvarRascunhoRecebimento);
     }
   });
 })(window, document, window.TVApp);

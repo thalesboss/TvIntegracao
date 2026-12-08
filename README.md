@@ -15,7 +15,7 @@ Plataforma web operacional da Engenharia/TI da TV Integração para gestão de o
 ### Requisitos Não-Funcionais
 - **Zero bundler pesado:** aplicação estática (HTML/CSS/JS puro) compilada via `python build.py` para publicação direta em servidor estático / GitHub Pages.
 - **Segurança:** política CSP restritiva em `index.html`, sanitização contra XSS (`TVApp.Security`), senhas com hash PBKDF2/SHA-256 e segredos sensíveis isolados fora do repositório (`config.js` e *Script Properties* do Google Apps Script).
-- **Integridade garantida por CI:** validação automática de sintaxe JS, consistência de bundles, versão de cache-busting e fronteiras arquiteturais (`architecture.rules.json`) a cada push/PR na `main`.
+- **Integridade do build:** validação automática de sintaxe JS, consistência de bundles, versão de cache-busting e fronteiras arquiteturais (`architecture.rules.json`) via `python build.py --check`.
 
 ---
 
@@ -23,17 +23,13 @@ Plataforma web operacional da Engenharia/TI da TV Integração para gestão de o
 
 ```text
 TvIntegracao/
-├── .github/workflows/ci.yml   # Pipeline de validação automática (CI)
 ├── assets/                    # Ícones e recursos estáticos
-├── css/                       # 15 módulos CSS fonte (compilados em style.css)
+├── css/                       # 16 módulos CSS fonte (compilados em style.css)
 ├── js/                        # 22 módulos JS fonte em camadas (compilados em script.js)
 ├── index.html                 # Shell HTML principal e modais
 ├── build.py                   # Compilador de bundles e validador de arquitetura
 ├── architecture.rules.json    # Regras declarativas de fronteiras entre módulos
 ├── config.example.js          # Modelo de configuração local (copiar para config.js)
-├── AGENTS.md                  # Protocolo para agentes de IA e pré-review
-├── ARCHITECTURE.md            # Mapa de camadas, módulos e integrações
-├── CHANGELOG.md               # Histórico de versões
 ├── style.css                  # Bundle CSS gerado (não editar manualmente)
 └── script.js                  # Bundle JS gerado (não editar manualmente)
 ```
@@ -48,7 +44,7 @@ TvIntegracao/
    ```bash
    cp config.example.js config.js
    ```
-2. Preencha `SUPABASE_URL`, `SUPABASE_KEY` e (opcionalmente) `EMAIL_RELAY_URL` em `config.js`.
+2. Preencha `SUPABASE_URL`, `SUPABASE_ANON_KEY` e (opcionalmente) `EMAIL_RELAY_URL` em `config.js`.
 3. Sirva a pasta localmente (necessário para `crypto.subtle` / HTTPS ou `localhost`):
    ```bash
    python -m http.server 8000

@@ -323,7 +323,8 @@
           body: JSON.stringify({
             action: 'recuperar_senha',
             email: email,
-            nome: (op && op.nome) ? op.nome : 'Operador'
+            nome: (op && op.nome) ? op.nome : 'Operador',
+            sessionToken: (Session && typeof Session.getAccessToken === 'function') ? Session.getAccessToken() : ''
           })
         });
         exibirMsgLogin(msgEl, '📩 Código enviado! Confira sua caixa de entrada (ou spam) em <strong>' + escapeHTML(email) + '</strong>.', 'ok');
@@ -690,7 +691,7 @@
       aplicarPerfilOperadorAutenticado(opAtivo);
       window._operadorLoginPendente = null;
       await window.DBService.syncRemote(true);
-      if (typeof window.renderAll === 'function') window.renderAll(true);
+      app.requestRender(true);
       window.fecharPopup('popup-identificacao-operador');
       window.abrirPopup('popup-entrada');
       if (typeof window.mostrarToast === 'function') {
@@ -737,7 +738,7 @@
       }
       window.abrirPopup('popup-conectar-banco');
       if (input) setTimeout(function () { input.focus(); }, 150);
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(document.getElementById('popup-conectar-banco'));
     }
     window.abrirModalConectarBanco = abrirModalConectarBanco;
 
@@ -752,7 +753,7 @@
         keyInput.type = 'password';
         if (ico) ico.setAttribute('data-lucide', 'eye');
       }
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(document.getElementById('popup-conectar-banco'));
     }
     window.toggleMostrarChaveConectarBanco = toggleMostrarChaveConectarBanco;
 
@@ -860,9 +861,56 @@
             '<span>Ativar Sincronização</span>' +
           '</button>';
       }
-      if (typeof window.lucide !== 'undefined') window.lucide.createIcons();
+      if (app.UI) app.UI.refreshIcons(actionsEl);
     }
     window.atualizarUIStatusBancoConfig = atualizarUIStatusBancoConfig;
+
+    /* ─── Revalidação Silenciosa de Perfil/Status no Banco (neutraliza adulteração de localStorage) ─── */
+    async function revalidarSessaoOperadorNoBanco() {
+      var email = Session.getUserEmail();
+      if (!email || !window.DBService || typeof window.isEstacaoConectadaTV !== 'function' || !window.isEstacaoConectadaTV()) {
+        return;
+      }
+      try {
+        var res = await window.DBService.select(
+          'operadores_publico',
+          'email=ilike.' + encodeURIComponent(email) + '&select=id,nome,email,cargo,tag_perfil,praca,ativo&limit=1'
+        );
+        if (res.status === 404) {
+          res = await window.DBService.select(
+            'operadores',
+            'email=ilike.' + encodeURIComponent(email) + '&select=id,nome,email,cargo,tag_perfil,praca,ativo&limit=1'
+          );
+        }
+        if (!res.ok || !Array.isArray(res.data) || res.data.length === 0) return;
+        var op = res.data[0];
+        if (op.ativo === false) {
+          Session.clearUserSession();
+          app.notify('Sessão Encerrada', 'Seu perfil de operador foi desativado pela administração.', 'warning');
+          if (typeof window.abrirPopup === 'function') window.abrirPopup('popup-identificacao-operador');
+          return;
+        }
+        var tagAtual = Session.getUserTag();
+        var cargoAtual = Session.getUserCargo();
+        var nomeAtual = Session.getUserName();
+        var mudou = (op.tag_perfil && op.tag_perfil.trim() !== tagAtual) ||
+                    (op.cargo && op.cargo.trim() !== cargoAtual) ||
+                    (op.nome && op.nome.trim() !== nomeAtual);
+        if (op.id) app.Store.operadorUuidAtual = op.id;
+        if (mudou) {
+          aplicarPerfilOperadorAutenticado(op);
+        }
+      } catch (e) {}
+    }
+    window.revalidarSessaoOperadorNoBanco = revalidarSessaoOperadorNoBanco;
+
+    if (app.EventBus && typeof app.EventBus.on === 'function') {
+      app.EventBus.on('cloud:status-changed', atualizarUIStatusBancoConfig);
+      app.EventBus.on('auth:unauthorized', function () {
+        app.notify('Sessão Expirada', 'Sua sessão corporativa expirou. Faça login novamente para continuar.', 'warning');
+        if (typeof window.abrirPopup === 'function') window.abrirPopup('popup-identificacao-operador');
+      });
+    }
 
     function carregarConfiguracoesSalvas() {
       document.documentElement.removeAttribute('data-theme');

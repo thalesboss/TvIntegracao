@@ -493,7 +493,7 @@
         if (typeof window.carregarDashboardMetricsStore === 'function') window.carregarDashboardMetricsStore();
         if (typeof window.sincronizarDashboardMetricsComCatalogo === 'function') window.sincronizarDashboardMetricsComCatalogo();
         if (typeof window.renderCatalogoEquipamentos === 'function') window.renderCatalogoEquipamentos();
-        if (typeof window.renderAll === 'function') window.renderAll(true);
+        app.requestRender(true);
         if (typeof window.renderChecklist === 'function') window.renderChecklist();
         if (typeof window.atualizarBadgesNotificacoes === 'function') window.atualizarBadgesNotificacoes();
       } catch (e) {
