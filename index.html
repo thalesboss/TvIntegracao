@@ -7,7 +7,7 @@
   <title>TV Integração</title>
   <link rel="icon" type="image/png" href="assets/icons/favicon.png?v=7.9"/>
   <link rel="shortcut icon" href="assets/icons/favicon.ico?v=7.9"/>
-  <link rel="stylesheet" href="style.css?v=24.8"/>
+  <link rel="stylesheet" href="style.css?v=25.4"/>
   <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -132,27 +132,27 @@
   </div>
 </div>
 <div class="overlay" id="popup-entrada" hidden role="dialog" aria-modal="true" aria-labelledby="ent-title">
-  <div class="modal" style="max-width: 580px; width: 95vw;">
+  <div class="modal" style="max-width: 740px; width: 95vw;">
     <div class="modal-header">
       <div class="modal-icon icon-blue">
-        <i data-lucide="clipboard" style="width:17px;height:17px;color:#fff;stroke-width:2;"></i>
+        <i data-lucide="clipboard-check" style="width:18px;height:18px;color:#fff;stroke-width:2.2;"></i>
       </div>
-      <div>
-        <h2 id="ent-title">Orientações de Entrada</h2>
-        <p>Selecione seu turno de trabalho e leia as pendências antes de iniciar</p>
+      <div style="flex:1;min-width:0;">
+        <h2 id="ent-title">Orientações de Entrada &amp; Passagem de Plantão</h2>
+        <p id="pp-modal-subtitle">Selecione seu turno e confira o resumo completo da praça antes de iniciar</p>
       </div>
     </div>
-    <div class="modal-body" style="max-height:70vh;overflow-y:auto;display:flex;flex-direction:column;gap:14px;">
-      <div class="info-group" style="margin-bottom:0;">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+    <div class="modal-body" style="max-height:72vh;overflow-y:auto;padding:20px 24px 22px;display:flex;flex-direction:column;gap:16px;background:#FBFBFD;">
+      <div class="pp-turno-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
           <div class="info-label" style="margin-bottom:0;">Seu Turno de Hoje</div>
           <div class="pills pills-sm" role="tablist" aria-label="Escala de horário">
             <button type="button" id="pill-escala-semana" class="pill on" onclick="alternarEscalaTurnoEntrada('semana')">Seg a Sex (Normal)</button>
             <button type="button" id="pill-escala-plantao" class="pill" onclick="alternarEscalaTurnoEntrada('plantao')">Plantão (Sáb/Dom/Feriado)</button>
           </div>
         </div>
-        <select id="entrada-turno-select" onchange="selecionarTurnoEntrada(this.value)" style="width:100%;padding:9px 12px;font-size:13px;font-weight:700;color:var(--txt);background:#FFFFFF;border:1.5px solid var(--blue-border);border-radius:var(--r-md);cursor:pointer;"></select>
-        <div id="entrada-turno-flex-box" style="display:none;margin-top:8px;padding:10px 12px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+        <select id="entrada-turno-select" onchange="selecionarTurnoEntrada(this.value)" style="width:100%;padding:10px 14px;font-size:13px;font-weight:700;color:var(--txt);background:#FFFFFF;border:1.5px solid var(--blue-border);border-radius:11px;cursor:pointer;box-shadow:0 1px 2px rgba(15,23,42,0.03);"></select>
+        <div id="entrada-turno-flex-box" style="display:none;margin-top:10px;padding:10px 14px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
           <div style="display:flex;align-items:center;gap:8px;">
             <label for="entrada-turno-flex-hora" style="font-size:12px;font-weight:700;color:#1E3A8A;margin:0;">Entrada hoje:</label>
             <input type="time" id="entrada-turno-flex-hora" value="07:30" oninput="recalcularHorarioTurnoFlexivel(this.value)" style="padding:4px 8px;font-size:12.5px;font-weight:700;border:1px solid #93C5FD;border-radius:6px;background:#FFFFFF;color:#0F172A;" />
@@ -162,16 +162,28 @@
           </div>
         </div>
       </div>
-      <div class="info-group" style="margin-bottom:0;">
-        <div class="info-label">Pendências Recentes do Turno</div>
-        <div id="popup-entrada-pendencias">
+      <div class="info-group" style="margin-bottom:0;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:0 2px;">
+          <div style="min-width:0;">
+            <div class="info-label" id="pp-modal-title" style="margin-bottom:2px;">Passagem de Plantão</div>
+            <div style="font-size:11.5px;color:var(--muted);font-weight:500;" id="pp-meta-info">Carregando resumo do turno...</div>
+          </div>
+          <div style="display:inline-flex;align-items:center;gap:8px;flex-shrink:0;">
+            <label for="pp-janela-horas" style="font-size:11.5px;font-weight:600;color:var(--muted);margin:0;white-space:nowrap;">Resolvidas:</label>
+            <select id="pp-janela-horas" onchange="renderConteudoPassagemPlantao()" style="width:auto;min-width:128px;height:32px;padding:0 10px;border:1px solid var(--border);border-radius:9px;background:#FFFFFF;font-size:12px;font-weight:600;color:var(--txt);cursor:pointer;">
+              <option value="12" selected>Últimas 12h</option>
+              <option value="24">Últimas 24h</option>
+            </select>
+          </div>
         </div>
+        <div class="pp-kpi-grid" id="pp-kpi-grid"></div>
+        <div id="pp-secoes-preview" style="display:flex;flex-direction:column;gap:12px;"></div>
       </div>
     </div>
     <div class="modal-footer">
       <label class="accept" style="cursor:pointer;user-select:none;">
         <input type="checkbox" id="chk-entrada" onchange="toggleBtnIniciarSessao(this.checked)"/>
-        <span>Li todas as orientações e estou ciente das pendências.</span>
+        <span>Li todas as orientações e estou ciente da passagem de plantão.</span>
       </label>
       <button class="btn btn-primary" id="btn-iniciar" type="button" disabled style="opacity:0.45;cursor:not-allowed;" onclick="iniciarSessao()">Iniciar Sessão</button>
     </div>
@@ -1694,6 +1706,28 @@
     </div>
   </div>
 </div>
+<!-- Modal: Busca Global Rápida (Ctrl + K) -->
+<div class="overlay" id="popup-busca-global" hidden role="dialog" aria-modal="true" aria-label="Busca Global Rápida">
+  <div class="modal cmdk-modal">
+    <div class="cmdk-head">
+      <i data-lucide="search" style="width:17px;height:17px;color:var(--blue);flex-shrink:0;"></i>
+      <input type="text" id="busca-global-input" class="cmdk-input" autocomplete="off" spellcheck="false" placeholder="Buscar equipamentos, ocorrências, relatórios, orçamento..." oninput="executarBuscaGlobal()" />
+      <button type="button" class="modal-close-btn" onclick="fecharBuscaGlobal()" title="Fechar (Esc)"><i data-lucide="x" style="width:15px;height:15px;"></i></button>
+    </div>
+    <div class="cmdk-filters" id="busca-global-filtros" role="tablist" aria-label="Filtrar busca por módulo">
+      <button type="button" class="cmdk-chip on" data-cat="todos" onclick="definirFiltroBuscaGlobal('todos', this)">Tudo</button>
+      <button type="button" class="cmdk-chip" data-cat="equipamentos" onclick="definirFiltroBuscaGlobal('equipamentos', this)">Equipamentos</button>
+      <button type="button" class="cmdk-chip" data-cat="ocorrencias" onclick="definirFiltroBuscaGlobal('ocorrencias', this)">Ocorrências</button>
+      <button type="button" class="cmdk-chip" data-cat="historico" onclick="definirFiltroBuscaGlobal('historico', this)">Histórico</button>
+      <button type="button" class="cmdk-chip" data-cat="orcamento" onclick="definirFiltroBuscaGlobal('orcamento', this)">Orçamento</button>
+    </div>
+    <div class="cmdk-results" id="busca-global-resultados"></div>
+    <div class="cmdk-foot">
+      <span><kbd>↑</kbd> <kbd>↓</kbd> navegar · <kbd>Enter</kbd> abrir · <kbd>Esc</kbd> fechar</span>
+      <span id="busca-global-contador">Digite para pesquisar</span>
+    </div>
+  </div>
+</div>
 <aside class="sidebar" role="navigation" aria-label="Menu principal">
   <nav class="s-nav">
     <div style="padding:10px 8px 8px;display:flex;align-items:center;gap:8px;user-select:none;">
@@ -1817,6 +1851,11 @@
 <div class="main">
   <header class="topbar">
     <h1 class="topbar-title" id="page-title">Ocorrências</h1>
+    <button type="button" class="topbar-search-btn" id="btn-busca-global-topbar" onclick="abrirBuscaGlobal('topbar')" title="Busca Global Rápida (Ctrl + K)" aria-label="Busca Global Rápida">
+      <i data-lucide="search" style="width:13px;height:13px;stroke-width:2.2;"></i>
+      <span>Buscar...</span>
+      <kbd>Ctrl K</kbd>
+    </button>
     <button class="notif-btn" onclick="abrirNotificacoes()" aria-label="Notificações">
       <i data-lucide="bell" style="width:15px;height:15px;stroke-width:2;"></i>
       <div class="notif-dot" aria-hidden="true"></div>
@@ -3380,6 +3419,85 @@
           <div id="cfg-admin-reset-msg" style="display:none;margin-top:8px;font-size:12px;padding:7px 10px;border-radius:8px;"></div>
         </div>
       </div>
+      <div class="form-card" id="cfg-card-gestao-operadores" style="display:none;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+          <h3 style="margin:0;"><div class="fcard-ico fci-b" style="display:flex;align-items:center;justify-content:center;"><i data-lucide="users" style="width:13px;height:13px;stroke-width:2;"></i></div> Gestão de Operadores <span id="cfg-op-resumo-badge" style="font-size:11px;font-weight:600;color:var(--muted);margin-left:6px;"></span></h3>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="text" id="cfg-op-busca" placeholder="Filtrar por nome, e-mail ou praça..." oninput="renderTabelaGestaoOperadores()" style="height:32px;padding:0 10px;border:1px solid var(--border);border-radius:8px;font-size:12px;min-width:210px;background:#fff;" />
+            <button type="button" class="btn btn-ghost btn-sm" onclick="carregarGestaoOperadoresConfig(true)" title="Recarregar lista do banco" style="display:inline-flex;align-items:center;gap:5px;">
+              <i data-lucide="refresh-cw" style="width:12px;height:12px;"></i>
+              <span>Atualizar</span>
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="abrirFormNovoOperadorConfig()" style="display:inline-flex;align-items:center;gap:5px;">
+              <i data-lucide="user-plus" style="width:13px;height:13px;"></i>
+              <span>Novo Operador</span>
+            </button>
+          </div>
+        </div>
+        <div id="cfg-op-form-wrap" style="display:none;background:#F8FAFC;border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+            <strong id="cfg-op-form-titulo" style="font-size:13px;color:var(--txt);">Cadastrar Novo Operador</strong>
+            <button type="button" class="btn btn-ghost btn-xs" onclick="fecharFormOperadorConfig()">Cancelar</button>
+          </div>
+          <input type="hidden" id="cfg-op-edit-id" value="" />
+          <div class="fg3" style="margin-bottom:10px;">
+            <div class="frow">
+              <label for="cfg-op-nome">Nome Completo *</label>
+              <input type="text" id="cfg-op-nome" placeholder="Ex: João Silva" />
+            </div>
+            <div class="frow">
+              <label for="cfg-op-email">E-mail Corporativo *</label>
+              <input type="email" id="cfg-op-email" placeholder="nome@tvintegracao.com.br" />
+            </div>
+            <div class="frow">
+              <label for="cfg-op-cargo">Cargo</label>
+              <input type="text" id="cfg-op-cargo" value="Técnico de Operações" placeholder="Ex: Técnico de Operações" />
+            </div>
+          </div>
+          <div class="fg3" style="margin-bottom:10px;">
+            <div class="frow">
+              <label for="cfg-op-perfil">Perfil / Permissão</label>
+              <select id="cfg-op-perfil">
+                <option value="Tecnico">Tecnico</option>
+                <option value="Gestor">Gestor</option>
+                <option value="TI/ADM">TI/ADM</option>
+              </select>
+            </div>
+            <div class="frow">
+              <label for="cfg-op-praca">Praça</label>
+              <select id="cfg-op-praca">
+                <option value="Juiz de Fora">Juiz de Fora</option>
+                <option value="Uberlândia">Uberlândia</option>
+              </select>
+            </div>
+            <div class="frow" style="display:flex;align-items:flex-end;justify-content:flex-end;gap:8px;">
+              <button type="button" class="btn btn-ghost btn-sm" onclick="fecharFormOperadorConfig()">Cancelar</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-cfg-op-salvar" onclick="salvarOperadorAdminConfig(this)" style="display:inline-flex;align-items:center;gap:5px;">
+                <i data-lucide="save" style="width:13px;height:13px;"></i>
+                <span>Salvar Operador</span>
+              </button>
+            </div>
+          </div>
+          <div style="font-size:11px;color:var(--muted);">Novos operadores entram no modo <strong>1º acesso</strong> e criam a própria senha pessoal ao logar pela primeira vez.</div>
+        </div>
+        <div id="cfg-op-msg" style="display:none;margin-bottom:10px;font-size:12px;padding:8px 10px;border-radius:8px;"></div>
+        <div class="cfg-op-table-wrap">
+          <table class="cfg-op-table">
+            <thead>
+              <tr>
+                <th>Operador</th>
+                <th>Cargo &amp; Praça</th>
+                <th>Perfil</th>
+                <th>Acesso</th>
+                <th style="text-align:right;">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="cfg-op-tbody">
+              <tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px;">Carregando operadores...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
       <div class="form-card">
         <h3><div class="fcard-ico fci-y" style="display:flex;align-items:center;justify-content:center;"><i data-lucide="bell" style="width:13px;height:13px;stroke-width:2;"></i></div> Notificações</h3>
         <div class="cfg-toggle-row">
@@ -3585,6 +3703,6 @@
   </main>
 </div>
 <script src="config.js" onerror="window.ENV_CONFIG=window.ENV_CONFIG||{};"></script>
-<script src="script.js?v=24.8"></script>
+<script src="script.js?v=25.4"></script>
 </body>
 </html>

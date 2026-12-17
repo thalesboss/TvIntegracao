@@ -805,6 +805,11 @@
   function abrirPopup(id) {
     var el = document.getElementById(id);
     if (el) {
+      if (el._closeTimer) {
+        clearTimeout(el._closeTimer);
+        el._closeTimer = null;
+      }
+      el.classList.remove('is-closing');
       if (id !== 'popup-quicklook') {
         _popupZCounter = (_popupZCounter >= 8900) ? 901 : (_popupZCounter + 1);
         el.style.zIndex = String(_popupZCounter);
@@ -825,16 +830,36 @@
     }
   }
 
-  function fecharPopup(id) {
+  function finalizarFechamentoPopup(el, id) {
+    if (!el) return;
+    el._closeTimer = null;
+    el.classList.remove('is-closing');
+    el.setAttribute('hidden', '');
+    el.style.setProperty('display', 'none', 'important');
+    el.style.pointerEvents = 'none';
+    if (id !== 'popup-quicklook') el.style.zIndex = '';
+    var abertos = document.querySelectorAll('.overlay:not([hidden]):not(.is-closing)');
+    if (!abertos || abertos.length === 0) _popupZCounter = 900;
+  }
+
+  function fecharPopup(id, imediato) {
     var el = document.getElementById(id);
     if (el) {
-      el.setAttribute('hidden', '');
-      el.style.setProperty('display', 'none', 'important');
-      el.style.pointerEvents = 'none';
-      if (id !== 'popup-quicklook') el.style.zIndex = '';
+      if (el._closeTimer) {
+        clearTimeout(el._closeTimer);
+        el._closeTimer = null;
+      }
+      var jaOculto = el.hidden || el.style.display === 'none';
+      if (imediato || jaOculto) {
+        finalizarFechamentoPopup(el, id);
+      } else {
+        el.classList.add('is-closing');
+        el.style.pointerEvents = 'none';
+        el._closeTimer = setTimeout(function () {
+          finalizarFechamentoPopup(el, id);
+        }, 165);
+      }
     }
-    var abertos = document.querySelectorAll('.overlay:not([hidden])');
-    if (!abertos || abertos.length === 0) _popupZCounter = 900;
     if (TVApp && TVApp.EventBus) {
       TVApp.EventBus.emit('popup:closed', { id: id });
     }
@@ -2167,6 +2192,416 @@
         resolvidasHTML;
     }
     window.renderAside = renderAside;
+
+    /* ─── Passagem de Plantão em 1 Clique (Resumo do Turno · Cópia + PDF) ─── */
+    function pertencePracaPassagem(itemPraca, pracaAtiva) {
+      var isUdi = String(pracaAtiva || '').indexOf('Uber') !== -1;
+      var p = String(itemPraca || '').trim();
+      if (isUdi) return p.indexOf('Uber') !== -1;
+      return !p || p.indexOf('Juiz') !== -1;
+    }
+
+    function obterTimestampItemPassagem(val) {
+      if (!val) return 0;
+      if (typeof val === 'number') return val;
+      if (typeof Utils.parseDataSegura === 'function') {
+        var d = Utils.parseDataSegura(val);
+        return d ? d.getTime() : 0;
+      }
+      var dt = new Date(val);
+      return isNaN(dt.getTime()) ? 0 : dt.getTime();
+    }
+
+    function labelStatusEquipamentoPassagem(st) {
+      var s = String(st || '').toLowerCase();
+      if (s === 'fora_do_ar' || s === 'indisponivel') return 'Fora do Ar';
+      if (s === 'manutencao' || s === 'em_manutencao') return 'Em Manutenção';
+      if (s === 'rma') return 'Em RMA / Assistência';
+      if (s === 'emprestado' || s === 'em_campo') return 'Em Campo / Emprestado';
+      return st || 'Atenção';
+    }
+
+    function coletarDadosPassagemPlantao() {
+      var praca = (typeof window.getPracaAtual === 'function') ? window.getPracaAtual() : Session.getPracaAtual();
+      var operador = Session.getUserName();
+      var agora = Date.now();
+      var selJanela = document.getElementById('pp-janela-horas');
+      var janelaHoras = selJanela ? (parseInt(selJanela.value, 10) || 12) : 12;
+      var corteMs = agora - (janelaHoras * 3600 * 1000);
+
+      var todasOc = Array.isArray(app.Store.ocorrencias) ? app.Store.ocorrencias : [];
+      var abertas = todasOc.filter(function (oc) {
+        return oc && oc.status === 'aberta' && pertencePracaPassagem(oc.praca, praca);
+      }).sort(function (a, b) {
+        var pa = String(a.prio || '').toLowerCase() === 'alta' ? 0 : (isOcorrenciaVencida(a) ? 1 : 2);
+        var pb = String(b.prio || '').toLowerCase() === 'alta' ? 0 : (isOcorrenciaVencida(b) ? 1 : 2);
+        if (pa !== pb) return pa - pb;
+        return obterTimestampItemPassagem(b.criado) - obterTimestampItemPassagem(a.criado);
+      });
+
+      var resolvidas = todasOc.filter(function (oc) {
+        if (!oc || oc.status !== 'resolvida' || !pertencePracaPassagem(oc.praca, praca)) return false;
+        var tsRes = obterTimestampItemPassagem(
+          (oc.resolucao && (oc.resolucao.resolvidoEm || oc.resolucao.data)) || oc.atualizadoEm || oc.criado
+        );
+        return tsRes >= corteMs;
+      }).sort(function (a, b) {
+        var ta = obterTimestampItemPassagem((a.resolucao && a.resolucao.resolvidoEm) || a.criado);
+        var tb = obterTimestampItemPassagem((b.resolucao && b.resolucao.resolvidoEm) || b.criado);
+        return tb - ta;
+      });
+
+      var emObservacao = todasOc.filter(function (oc) {
+        return oc && (oc.status === 'arquivada' || oc.status === 'observacao') && pertencePracaPassagem(oc.praca, praca);
+      });
+
+      var checklistTodos = Array.isArray(app.Store.checklistItems) ? app.Store.checklistItems : [];
+      var checklistPendentes = checklistTodos.filter(function (it) {
+        return it && !it.concluido && (!it.praca || pertencePracaPassagem(it.praca, praca));
+      });
+
+      var eqTodos = Array.isArray(app.Store.catalogoEquipamentos) ? app.Store.catalogoEquipamentos : [];
+      var eqAtencao = eqTodos.filter(function (eq) {
+        if (!eq || !pertencePracaPassagem(eq.praca, praca)) return false;
+        var st = String(eq.status_operacional || 'operacional').toLowerCase();
+        return st !== 'operacional' && st !== 'reserva' && st !== 'ativo';
+      });
+
+      var recadoEl = document.getElementById('pp-recado-manual');
+      var recado = recadoEl ? recadoEl.value.trim() : '';
+      var dataHoraStr = typeof Utils.formatDataHoraLocal === 'function'
+        ? Utils.formatDataHoraLocal(new Date(agora))
+        : new Date(agora).toLocaleString('pt-BR');
+
+      return {
+        praca: praca,
+        operador: operador,
+        dataHoraStr: dataHoraStr,
+        janelaHoras: janelaHoras,
+        abertas: abertas,
+        abertasCriticas: abertas.filter(function (o) { return String(o.prio || '').toLowerCase() === 'alta' || isOcorrenciaVencida(o); }).length,
+        emObservacao: emObservacao,
+        resolvidas: resolvidas,
+        checklistPendentes: checklistPendentes,
+        eqAtencao: eqAtencao,
+        recado: recado
+      };
+    }
+
+    function renderConteudoPassagemPlantao() {
+      var d = coletarDadosPassagemPlantao();
+      var titleEl = document.getElementById('pp-modal-title');
+      var subEl   = document.getElementById('pp-modal-subtitle');
+      var metaEl  = document.getElementById('pp-meta-info');
+      var kpiEl   = document.getElementById('pp-kpi-grid');
+      var secEl   = document.getElementById('pp-secoes-preview');
+
+      if (titleEl) titleEl.textContent = 'Passagem de Plantão — ' + d.praca;
+      if (subEl)   subEl.textContent   = 'Selecione seu turno e confira o resumo completo de ' + d.praca + ' antes de iniciar';
+      if (metaEl)  metaEl.textContent  = 'Operador: ' + d.operador + ' · Atualizado em ' + d.dataHoraStr;
+
+      if (kpiEl) {
+        var abCor = d.abertas.length > 0 ? '#DC2626' : '#15803D';
+        var abBg  = d.abertas.length > 0 ? '#FEF2F2' : '#F0FDF4';
+        var ckCor = d.checklistPendentes.length > 0 ? '#B45309' : '#475569';
+        var ckBg  = d.checklistPendentes.length > 0 ? '#FFFBEB' : '#F1F5F9';
+        var eqCor = d.eqAtencao.length > 0 ? '#C2410C' : '#475569';
+        var eqBg  = d.eqAtencao.length > 0 ? '#FFF7ED' : '#F1F5F9';
+        kpiEl.innerHTML =
+          '<div class="pp-kpi-card">' +
+            '<div class="pp-kpi-top">' +
+              '<div class="pp-kpi-num" style="color:' + abCor + ';">' + d.abertas.length + '</div>' +
+              '<div class="pp-kpi-ico" style="background:' + abBg + ';color:' + abCor + ';"><i data-lucide="alert-circle" style="width:14px;height:14px;"></i></div>' +
+            '</div>' +
+            '<div class="pp-kpi-lbl">Ocorrências Abertas' + (d.abertasCriticas > 0 ? (' · ' + d.abertasCriticas + ' crítica') : '') + '</div>' +
+          '</div>' +
+          '<div class="pp-kpi-card">' +
+            '<div class="pp-kpi-top">' +
+              '<div class="pp-kpi-num" style="color:#15803D;">' + d.resolvidas.length + '</div>' +
+              '<div class="pp-kpi-ico" style="background:#F0FDF4;color:#15803D;"><i data-lucide="check-circle-2" style="width:14px;height:14px;"></i></div>' +
+            '</div>' +
+            '<div class="pp-kpi-lbl">Resolvidas (' + d.janelaHoras + 'h)</div>' +
+          '</div>' +
+          '<div class="pp-kpi-card">' +
+            '<div class="pp-kpi-top">' +
+              '<div class="pp-kpi-num" style="color:' + ckCor + ';">' + d.checklistPendentes.length + '</div>' +
+              '<div class="pp-kpi-ico" style="background:' + ckBg + ';color:' + ckCor + ';"><i data-lucide="list-checks" style="width:14px;height:14px;"></i></div>' +
+            '</div>' +
+            '<div class="pp-kpi-lbl">Rotinas Pendentes</div>' +
+          '</div>' +
+          '<div class="pp-kpi-card">' +
+            '<div class="pp-kpi-top">' +
+              '<div class="pp-kpi-num" style="color:' + eqCor + ';">' + d.eqAtencao.length + '</div>' +
+              '<div class="pp-kpi-ico" style="background:' + eqBg + ';color:' + eqCor + ';"><i data-lucide="cpu" style="width:14px;height:14px;"></i></div>' +
+            '</div>' +
+            '<div class="pp-kpi-lbl">Equip. em Atenção</div>' +
+          '</div>';
+      }
+
+      if (secEl) {
+        var htmlAbertas = d.abertas.length === 0
+          ? '<div class="pp-empty-ok"><i data-lucide="check-circle-2" style="width:14px;height:14px;"></i><span>Nenhuma ocorrência em aberto nesta praça.</span></div>'
+          : d.abertas.map(function (oc) {
+              var descLimpa = Markers.strip(oc.desc || '').trim();
+              var prioLower = String(oc.prio || 'Média').toLowerCase();
+              var atras = isOcorrenciaVencida(oc);
+              var isCrit = (prioLower === 'alta' || atras);
+              var accent = isCrit ? '#EF4444' : (prioLower === 'baixa' ? '#22C55E' : '#F59E0B');
+              var pillBg = isCrit ? '#FEE2E2' : (prioLower === 'baixa' ? '#DCFCE7' : '#FEF3C7');
+              var pillCor = isCrit ? '#B91C1C' : (prioLower === 'baixa' ? '#15803D' : '#B45309');
+              var badgeTxt = escapeHTML(oc.prio || 'Média') + (atras ? ' · Atrasada' : '');
+              return (
+                '<div class="pp-item-row" style="--pp-accent:' + accent + ';">' +
+                  '<div class="pp-item-head">' +
+                    '<div class="pp-item-title">' + escapeHTML(oc.titulo || 'Ocorrência') + '</div>' +
+                    '<span class="pp-item-pill" style="background:' + pillBg + ';color:' + pillCor + ';">' + badgeTxt + '</span>' +
+                  '</div>' +
+                  '<div class="pp-item-meta">Resp.: ' + escapeHTML(oc.resp || 'Equipe do Turno') + (oc.local ? (' · Local: ' + escapeHTML(oc.local)) : '') + (oc.prazo ? (' · Prazo: ' + escapeHTML(oc.prazo)) : '') + '</div>' +
+                  (descLimpa ? '<div class="pp-item-desc">' + escapeHTML(descLimpa) + '</div>' : '') +
+                '</div>'
+              );
+            }).join('');
+
+        var htmlObs = '';
+        if (d.emObservacao.length > 0) {
+          htmlObs =
+            '<div class="pp-sec-box" style="border-color:#C7D2FE;">' +
+              '<div class="pp-sec-title">' +
+                '<span class="pp-sec-title-left"><span class="pp-sec-ico" style="background:#EEF2FF;color:#4F46E5;"><i data-lucide="eye" style="width:13px;height:13px;"></i></span><span>Em Observação (validar neste turno)</span></span>' +
+                '<span class="pp-sec-count" style="background:#EEF2FF;color:#4338CA;">' + d.emObservacao.length + '</span>' +
+              '</div>' +
+              d.emObservacao.slice(0, 8).map(function (oc) {
+                return (
+                  '<div class="pp-item-row" style="--pp-accent:#6366F1;">' +
+                    '<div class="pp-item-head">' +
+                      '<div class="pp-item-title">' + escapeHTML(oc.titulo || 'Ocorrência') + '</div>' +
+                      '<span class="pp-item-pill" style="background:#EEF2FF;color:#4338CA;">Observação</span>' +
+                    '</div>' +
+                    '<div class="pp-item-meta">' + escapeHTML(oc.equipamento || oc.local || oc.cat || 'Sistema') + ' · Em acompanhamento</div>' +
+                  '</div>'
+                );
+              }).join('') +
+            '</div>';
+        }
+
+        var htmlResolvidas = d.resolvidas.length === 0
+          ? '<div style="font-size:12px;color:var(--muted);padding:2px 2px;">Nenhuma ocorrência resolvida nas últimas ' + d.janelaHoras + 'h.</div>'
+          : d.resolvidas.slice(0, 12).map(function (oc) {
+              var resTxt = (oc.resolucao && oc.resolucao.descricao) ? String(oc.resolucao.descricao).trim() : '';
+              var por = (oc.resolucao && oc.resolucao.resolvidoPor) || oc.resp || 'Equipe';
+              return (
+                '<div class="pp-item-row" style="--pp-accent:#22C55E;">' +
+                  '<div class="pp-item-head">' +
+                    '<div class="pp-item-title">' + escapeHTML(oc.titulo || 'Ocorrência') + '</div>' +
+                    '<span class="pp-item-pill" style="background:#DCFCE7;color:#15803D;">Resolvida</span>' +
+                  '</div>' +
+                  '<div class="pp-item-meta">Por: ' + escapeHTML(por) + '</div>' +
+                  (resTxt ? '<div class="pp-item-desc">' + escapeHTML(resTxt) + '</div>' : '') +
+                '</div>'
+              );
+            }).join('');
+
+        var htmlChecklist = d.checklistPendentes.length === 0
+          ? '<div class="pp-empty-ok"><i data-lucide="check-circle-2" style="width:14px;height:14px;"></i><span>Todas as rotinas do checklist estão concluídas.</span></div>'
+          : d.checklistPendentes.slice(0, 12).map(function (it) {
+              return (
+                '<div class="pp-item-row" style="--pp-accent:#F59E0B;">' +
+                  '<div class="pp-item-head" style="margin-bottom:0;">' +
+                    '<div class="pp-item-title" style="font-weight:600;">' + escapeHTML(it.texto || it.titulo || 'Rotina') + '</div>' +
+                    (it.categoria ? ('<span class="pp-item-pill" style="background:#FEF3C7;color:#B45309;">' + escapeHTML(it.categoria) + '</span>') : '') +
+                  '</div>' +
+                '</div>'
+              );
+            }).join('');
+
+        var htmlEq = d.eqAtencao.length === 0
+          ? '<div class="pp-empty-ok"><i data-lucide="check-circle-2" style="width:14px;height:14px;"></i><span>Todos os equipamentos cadastrados estão operacionais.</span></div>'
+          : d.eqAtencao.map(function (eq) {
+              return (
+                '<div class="pp-item-row" style="--pp-accent:#EA580C;">' +
+                  '<div class="pp-item-head">' +
+                    '<div class="pp-item-title">' + escapeHTML(eq.nome || 'Equipamento') + '</div>' +
+                    '<span class="pp-item-pill" style="background:#FFEDD5;color:#C2410C;">' + escapeHTML(labelStatusEquipamentoPassagem(eq.status_operacional)) + '</span>' +
+                  '</div>' +
+                  '<div class="pp-item-meta">' + escapeHTML(eq.setor_local || eq.categoria || 'Equipamento técnico') + '</div>' +
+                  (eq.obs_tecnicas ? '<div class="pp-item-desc">' + escapeHTML(String(eq.obs_tecnicas).trim()) + '</div>' : '') +
+                '</div>'
+              );
+            }).join('');
+
+        secEl.innerHTML =
+          '<div class="pp-sec-box">' +
+            '<div class="pp-sec-title">' +
+              '<span class="pp-sec-title-left"><span class="pp-sec-ico" style="background:#FEF2F2;color:#DC2626;"><i data-lucide="alert-circle" style="width:13px;height:13px;"></i></span><span>Ocorrências em Aberto</span></span>' +
+              '<span class="pp-sec-count">' + d.abertas.length + '</span>' +
+            '</div>' + htmlAbertas +
+          '</div>' +
+          htmlObs +
+          '<div class="pp-sec-box">' +
+            '<div class="pp-sec-title">' +
+              '<span class="pp-sec-title-left"><span class="pp-sec-ico" style="background:#FFF7ED;color:#C2410C;"><i data-lucide="cpu" style="width:13px;height:13px;"></i></span><span>Equipamentos em Atenção / Manutenção</span></span>' +
+              '<span class="pp-sec-count">' + d.eqAtencao.length + '</span>' +
+            '</div>' + htmlEq +
+          '</div>' +
+          '<div class="pp-sec-box">' +
+            '<div class="pp-sec-title">' +
+              '<span class="pp-sec-title-left"><span class="pp-sec-ico" style="background:#FFFBEB;color:#B45309;"><i data-lucide="list-checks" style="width:13px;height:13px;"></i></span><span>Rotinas Pendentes do Checklist</span></span>' +
+              '<span class="pp-sec-count">' + d.checklistPendentes.length + '</span>' +
+            '</div>' + htmlChecklist +
+          '</div>' +
+          '<div class="pp-sec-box">' +
+            '<div class="pp-sec-title">' +
+              '<span class="pp-sec-title-left"><span class="pp-sec-ico" style="background:#F0FDF4;color:#15803D;"><i data-lucide="check-circle-2" style="width:13px;height:13px;"></i></span><span>Resolvidas nas últimas ' + d.janelaHoras + 'h</span></span>' +
+              '<span class="pp-sec-count">' + d.resolvidas.length + '</span>' +
+            '</div>' + htmlResolvidas +
+          '</div>';
+      }
+      if (app.UI) app.UI.refreshIcons(document.getElementById('popup-entrada'));
+    }
+    window.renderConteudoPassagemPlantao = renderConteudoPassagemPlantao;
+
+    function abrirModalPassagemPlantao() {
+      renderConteudoPassagemPlantao();
+      if (typeof window.abrirPopup === 'function') window.abrirPopup('popup-entrada');
+      if (app.UI) app.UI.refreshIcons(document.getElementById('popup-entrada'));
+    }
+    window.abrirModalPassagemPlantao = abrirModalPassagemPlantao;
+
+    if (app.EventBus && typeof app.EventBus.on === 'function') {
+      app.EventBus.on('popup:opened', function (ev) {
+        if (ev && ev.id === 'popup-entrada') {
+          renderConteudoPassagemPlantao();
+          if (app.UI) app.UI.refreshIcons(document.getElementById('popup-entrada'));
+        }
+      });
+    }
+
+    function copiarPassagemPlantaoTexto() {
+      var d = coletarDadosPassagemPlantao();
+      var linhas = [
+        '*PASSAGEM DE PLANTÃO — TV INTEGRAÇÃO (' + d.praca.toUpperCase() + ')*',
+        '📅 ' + d.dataHoraStr + ' | 👤 Operador: ' + d.operador,
+        '----------------------------------------',
+        '🚨 *OCORRÊNCIAS EM ABERTO (' + d.abertas.length + ')*'
+      ];
+      if (d.abertas.length === 0) {
+        linhas.push('• Nenhuma pendência em aberto.');
+      } else {
+        d.abertas.forEach(function (oc, idx) {
+          var atras = isOcorrenciaVencida(oc) ? ' [ATRASADA]' : '';
+          var desc = Markers.strip(oc.desc || '').replace(/\s+/g, ' ').slice(0, 140);
+          linhas.push((idx + 1) + '. [' + (oc.prio || 'Média') + ']' + atras + ' ' + (oc.titulo || 'Ocorrência') + (oc.local ? (' — ' + oc.local) : '') + ' (Resp.: ' + (oc.resp || 'Equipe') + ')');
+          if (desc) linhas.push('   ↳ ' + desc);
+        });
+      }
+      linhas.push('');
+      linhas.push('📡 *EQUIPAMENTOS EM ATENÇÃO (' + d.eqAtencao.length + ')*');
+      if (d.eqAtencao.length === 0) {
+        linhas.push('• Todos os equipamentos operacionais.');
+      } else {
+        d.eqAtencao.forEach(function (eq) {
+          linhas.push('• ' + (eq.nome || 'Equipamento') + ' — ' + labelStatusEquipamentoPassagem(eq.status_operacional) + (eq.setor_local ? (' (' + eq.setor_local + ')') : ''));
+        });
+      }
+      linhas.push('');
+      linhas.push('📋 *CHECKLIST PENDENTE (' + d.checklistPendentes.length + ')*');
+      if (d.checklistPendentes.length === 0) {
+        linhas.push('• Todas as rotinas concluídas.');
+      } else {
+        d.checklistPendentes.slice(0, 12).forEach(function (it) {
+          linhas.push('• [ ] ' + (it.texto || it.titulo || 'Rotina'));
+        });
+      }
+      linhas.push('');
+      linhas.push('✅ *RESOLVIDAS NAS ÚLTIMAS ' + d.janelaHoras + 'H (' + d.resolvidas.length + ')*');
+      if (d.resolvidas.length === 0) {
+        linhas.push('• Nenhuma ocorrência resolvida neste período.');
+      } else {
+        d.resolvidas.slice(0, 12).forEach(function (oc) {
+          var por = (oc.resolucao && oc.resolucao.resolvidoPor) || oc.resp || 'Equipe';
+          linhas.push('• ' + (oc.titulo || 'Ocorrência') + ' (Por: ' + por + ')');
+        });
+      }
+      if (d.recado) {
+        linhas.push('');
+        linhas.push('📝 *RECADO PARA O PRÓXIMO TURNO:*');
+        linhas.push(d.recado);
+      }
+
+      var textoFinal = linhas.join('\n');
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(textoFinal).then(function () {
+          app.notify('Passagem Copiada', 'Resumo do plantão copiado! Cole direto no WhatsApp ou Teams.', 'success');
+        }).catch(function () {
+          copiarTextoFallbackPassagem(textoFinal);
+        });
+      } else {
+        copiarTextoFallbackPassagem(textoFinal);
+      }
+    }
+    window.copiarPassagemPlantaoTexto = copiarPassagemPlantaoTexto;
+
+    function copiarTextoFallbackPassagem(txt) {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = txt;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        app.notify('Passagem Copiada', 'Resumo do plantão copiado para a área de transferência.', 'success');
+      } catch (e) {
+        app.notify('Aviso', 'Não foi possível copiar automaticamente. Use Imprimir / PDF.', 'warning');
+      }
+    }
+
+    function imprimirPassagemPlantaoPDF() {
+      var d = coletarDadosPassagemPlantao();
+      var secAbertas = d.abertas.length === 0
+        ? '<p class="ok">Nenhuma ocorrência em aberto nesta praça.</p>'
+        : d.abertas.map(function (oc) {
+            var desc = Markers.strip(oc.desc || '');
+            return '<div class="item"><strong>' + escapeHTML(oc.titulo || 'Ocorrência') + '</strong> <span class="badge">' + escapeHTML(oc.prio || 'Média') + (isOcorrenciaVencida(oc) ? ' · ATRASADA' : '') + '</span><div class="meta">Resp.: ' + escapeHTML(oc.resp || 'Equipe') + (oc.local ? (' · Local: ' + escapeHTML(oc.local)) : '') + (oc.prazo ? (' · Prazo: ' + escapeHTML(oc.prazo)) : '') + '</div>' + (desc ? '<div class="desc">' + escapeHTML(desc) + '</div>' : '') + '</div>';
+          }).join('');
+      var secEq = d.eqAtencao.length === 0
+        ? '<p class="ok">Todos os equipamentos cadastrados estão operacionais.</p>'
+        : d.eqAtencao.map(function (eq) {
+            return '<div class="item"><strong>' + escapeHTML(eq.nome || 'Equipamento') + '</strong> — <span class="badge-warn">' + escapeHTML(labelStatusEquipamentoPassagem(eq.status_operacional)) + '</span><div class="meta">' + escapeHTML(eq.setor_local || eq.categoria || '') + (eq.obs_tecnicas ? (' · ' + escapeHTML(eq.obs_tecnicas)) : '') + '</div></div>';
+          }).join('');
+      var secCheck = d.checklistPendentes.length === 0
+        ? '<p class="ok">Todas as rotinas do checklist estão concluídas.</p>'
+        : '<ul>' + d.checklistPendentes.map(function (it) { return '<li>' + escapeHTML(it.texto || it.titulo || 'Rotina') + '</li>'; }).join('') + '</ul>';
+      var secRes = d.resolvidas.length === 0
+        ? '<p class="muted">Nenhuma ocorrência resolvida nas últimas ' + d.janelaHoras + 'h.</p>'
+        : d.resolvidas.map(function (oc) {
+            var por = (oc.resolucao && oc.resolucao.resolvidoPor) || oc.resp || 'Equipe';
+            var resDesc = (oc.resolucao && oc.resolucao.descricao) ? String(oc.resolucao.descricao).trim() : '';
+            return '<div class="item"><strong>✓ ' + escapeHTML(oc.titulo || 'Ocorrência') + '</strong><div class="meta">Resolvido por: ' + escapeHTML(por) + '</div>' + (resDesc ? '<div class="desc">' + escapeHTML(resDesc) + '</div>' : '') + '</div>';
+          }).join('');
+
+      var htmlDoc =
+        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"/><title>Passagem de Plantão — ' + escapeHTML(d.praca) + '</title>' +
+        '<style>body{font-family:Segoe UI,Arial,sans-serif;color:#0F172A;margin:24px;background:#fff}header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #1D4ED8;padding-bottom:12px;margin-bottom:18px}h1{margin:0;font-size:20px;color:#0F172A}.sub{font-size:12px;color:#475569;margin-top:4px}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px}.kpi{border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;background:#F8FAFC}.kpi b{display:block;font-size:20px;color:#1D4ED8}.kpi span{font-size:11px;color:#475569}section{margin-bottom:16px;page-break-inside:avoid}h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#1E3A8A;border-bottom:1px solid #E2E8F0;padding-bottom:4px;margin:0 0 8px}.item{padding:8px 10px;border:1px solid #E2E8F0;border-radius:8px;margin-bottom:6px;background:#F8FAFC}.meta{font-size:11px;color:#64748B;margin-top:2px}.desc{font-size:12px;color:#334155;margin-top:4px}.badge{font-size:10px;background:#FEE2E2;color:#B91C1C;padding:1px 6px;border-radius:99px;font-weight:700}.badge-warn{font-size:10px;background:#FFEDD5;color:#C2410C;padding:1px 6px;border-radius:99px;font-weight:700}.ok{color:#15803D;font-size:12px;font-weight:600;margin:4px 0}.muted{color:#64748B;font-size:12px;margin:4px 0}.recado{background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:10px 12px;font-size:12.5px;white-space:pre-wrap}ul{margin:4px 0 0 18px;font-size:12px;color:#334155}@media print{body{margin:12mm}}</style>' +
+        '</head><body>' +
+        '<header><div><h1>Passagem de Plantão — TV Integração</h1><div class="sub">Praça: <strong>' + escapeHTML(d.praca) + '</strong> · Operador: <strong>' + escapeHTML(d.operador) + '</strong></div></div><div class="sub">' + escapeHTML(d.dataHoraStr) + '</div></header>' +
+        '<div class="kpis">' +
+          '<div class="kpi"><b>' + d.abertas.length + '</b><span>Ocorrências Abertas</span></div>' +
+          '<div class="kpi"><b>' + d.resolvidas.length + '</b><span>Resolvidas (' + d.janelaHoras + 'h)</span></div>' +
+          '<div class="kpi"><b>' + d.checklistPendentes.length + '</b><span>Rotinas Pendentes</span></div>' +
+          '<div class="kpi"><b>' + d.eqAtencao.length + '</b><span>Equip. em Atenção</span></div>' +
+        '</div>' +
+        (d.recado ? '<section><h2>Recado para o Próximo Turno</h2><div class="recado">' + escapeHTML(d.recado) + '</div></section>' : '') +
+        '<section><h2>Ocorrências em Aberto (' + d.abertas.length + ')</h2>' + secAbertas + '</section>' +
+        '<section><h2>Equipamentos em Atenção / Manutenção (' + d.eqAtencao.length + ')</h2>' + secEq + '</section>' +
+        '<section><h2>Pendências do Checklist (' + d.checklistPendentes.length + ')</h2>' + secCheck + '</section>' +
+        '<section><h2>Resolvidas nas Últimas ' + d.janelaHoras + 'h (' + d.resolvidas.length + ')</h2>' + secRes + '</section>' +
+        '</body></html>';
+
+      Security.openSafePrintWindow(htmlDoc, 300);
+    }
+    window.imprimirPassagemPlantaoPDF = imprimirPassagemPlantaoPDF;
   });
 })(window, document, window.TVApp);
 (function (window, document, TVApp) {
@@ -2806,47 +3241,9 @@
     window.updateStats = updateStats;
 
     function renderPopupEntrada() {
-      var container = document.getElementById('popup-entrada-pendencias');
-      if (!container) return;
-      var abertas = window.getAbertas();
-      var emObs = (typeof window.getArquivadas === 'function') ? window.getArquivadas() : [];
-      if (abertas.length === 0 && emObs.length === 0) {
-        container.innerHTML = '<div class="info-item blue"><div class="ii-dot blue"></div><div><strong>Sem Pendências</strong>Nenhuma ocorrência pendente ou em observação no momento.</div></div>';
-        return;
+      if (typeof window.renderConteudoPassagemPlantao === 'function') {
+        window.renderConteudoPassagemPlantao();
       }
-      var htmlAbertas = abertas.slice(0, 4).map(function (oc) {
-        var isVencida = window.isOcorrenciaVencida(oc);
-        var corClass = (oc.prio === 'Alta' || isVencida) ? 'red' : 'blue';
-        var tagTexto = isVencida ? 'Prazo Expirado' : ((oc.prio || 'Média') + ' Prioridade');
-        return (
-          '<div class="info-item ' + corClass + '">' +
-            '<div class="ii-dot ' + corClass + '"></div>' +
-            '<div>' +
-              '<strong>' + escapeHTML(tagTexto) + ' — ' + escapeHTML(oc.local || oc.cat || 'Equipamento') + '</strong>' +
-              escapeHTML(oc.titulo || 'Ocorrência') + (oc.prazo ? (' (Prazo: ' + escapeHTML(oc.prazo) + ')') : '') +
-            '</div>' +
-          '</div>'
-        );
-      }).join('');
-      var htmlObs = '';
-      if (emObs.length > 0) {
-        htmlObs =
-          '<div style="margin-top:10px;padding-top:8px;border-top:1px dashed var(--border);">' +
-            '<div style="font-size:11px;font-weight:700;color:#4F46E5;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:6px;">👁️ Equipamentos / Sistemas em Observação (' + emObs.length + ')</div>' +
-            emObs.slice(0, 3).map(function (oc) {
-              return (
-                '<div class="info-item" style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:8px;padding:7px 10px;margin-bottom:5px;">' +
-                  '<div class="ii-dot" style="background:#4F46E5;"></div>' +
-                  '<div style="color:#1E1B4B;">' +
-                    '<strong>' + escapeHTML(oc.equipamento || oc.local || oc.cat || 'Sistema') + ' — ⏳ Em observação</strong>' +
-                    escapeHTML(oc.titulo || 'Ocorrência') + ' <span style="color:#4338CA;font-weight:600;">(validar neste turno)</span>' +
-                  '</div>' +
-                '</div>'
-              );
-            }).join('') +
-          '</div>';
-      }
-      container.innerHTML = htmlAbertas + htmlObs;
     }
     window.renderPopupEntrada = renderPopupEntrada;
 
@@ -3376,6 +3773,7 @@
         if (typeof window.renderCatalogoEquipamentos === 'function') try { window.renderCatalogoEquipamentos(); } catch (e) {}
         if (typeof window.sincronizarEquipamentosPostgreSQL === 'function') try { window.sincronizarEquipamentosPostgreSQL(); } catch (e) {}
       }
+      verificarDicaBuscaGlobal(name);
     }
     window.irPara = irPara;
 
@@ -3638,17 +4036,11 @@
     });
 
     document.addEventListener('pointermove', function (e) {
-      var agora = Date.now();
-      if (agora - _lqglLastUpdate >= 250) {
-        _lqglLastUpdate = agora;
-        atualizarLuzEspecularLiquidGL();
-      }
-      if (_activeDragPills) {
-        var elUnder = document.elementFromPoint(e.clientX, e.clientY);
-        var pillOver = elUnder && elUnder.closest ? elUnder.closest('.pill') : null;
-        if (pillOver && _activeDragPills.contains(pillOver) && !pillOver.classList.contains('on')) {
-          pillOver.click();
-        }
+      if (!_activeDragPills) return;
+      var elUnder = document.elementFromPoint(e.clientX, e.clientY);
+      var pillOver = elUnder && elUnder.closest ? elUnder.closest('.pill') : null;
+      if (pillOver && _activeDragPills.contains(pillOver) && !pillOver.classList.contains('on')) {
+        pillOver.click();
       }
     }, { passive: true });
 
@@ -3684,6 +4076,359 @@
       atualizarLuzEspecularLiquidGL();
       atualizarTodosGlidersPills(false);
     }, 80);
+
+    /* ─── Busca Global Rápida (Ctrl + K) + Dica Educativa Espaçada ─── */
+    var DICA_CTRLK_KEY = 'tv_dica_ctrl_k_v1';
+    var DICA_CTRLK_INTERVALO_MS = 7 * 24 * 60 * 60 * 1000; // 7 dias entre lembretes
+    var DICA_CTRLK_MAX_EXIBICOES = 3;
+    var ABAS_DICA_CTRLK = ['equipamentos', 'dashboard', 'historico', 'orcamento'];
+    var _dicaCtrlKMostradaSessao = false;
+    var _dicaCtrlKTimer = null;
+    var _buscaGlobalCatAtiva = 'todos';
+    var _buscaGlobalResultadosAtuais = [];
+    var _buscaGlobalIndiceAtivo = 0;
+
+    function isPopupAberto(id) {
+      var el = document.getElementById(id);
+      return Boolean(el && !el.hidden && el.style.display !== 'none' && !el.classList.contains('is-closing'));
+    }
+
+    function lerEstadoDicaCtrlK() {
+      var st = Storage.getJSON(DICA_CTRLK_KEY, null);
+      if (!st || typeof st !== 'object') {
+        return { usado: false, exibicoes: 0, ultimaExibicao: 0 };
+      }
+      return {
+        usado: Boolean(st.usado),
+        exibicoes: Number(st.exibicoes || 0),
+        ultimaExibicao: Number(st.ultimaExibicao || 0)
+      };
+    }
+
+    function marcarBuscaGlobalComoUsada() {
+      var st = lerEstadoDicaCtrlK();
+      if (!st.usado) {
+        st.usado = true;
+        Storage.setJSON(DICA_CTRLK_KEY, st);
+      }
+    }
+
+    function verificarDicaBuscaGlobal(pageName) {
+      var pagina = String(pageName || '').toLowerCase();
+      if (ABAS_DICA_CTRLK.indexOf(pagina) === -1) return;
+      if (_dicaCtrlKMostradaSessao || _dicaCtrlKTimer) return;
+      if (isPopupAberto('popup-identificacao-operador')) return;
+
+      var st = lerEstadoDicaCtrlK();
+      if (st.usado || st.exibicoes >= DICA_CTRLK_MAX_EXIBICOES) return;
+      var agora = Date.now();
+      if (st.exibicoes > 0 && (agora - st.ultimaExibicao) < DICA_CTRLK_INTERVALO_MS) return;
+
+      _dicaCtrlKTimer = setTimeout(function () {
+        _dicaCtrlKTimer = null;
+        if (isPopupAberto('popup-identificacao-operador')) return;
+        var stAtual = lerEstadoDicaCtrlK();
+        if (stAtual.usado || _dicaCtrlKMostradaSessao) return;
+        _dicaCtrlKMostradaSessao = true;
+        stAtual.exibicoes = (stAtual.exibicoes || 0) + 1;
+        stAtual.ultimaExibicao = Date.now();
+        Storage.setJSON(DICA_CTRLK_KEY, stAtual);
+        var msg = (pagina === 'equipamentos')
+          ? 'Pressione Ctrl + K a qualquer momento para pesquisar equipamentos, ocorrências, histórico e orçamento em segundos!'
+          : 'Dica: pressione Ctrl + K (ou clique em "Buscar" no topo) para encontrar equipamentos, ocorrências e relatórios rapidamente.';
+        if (typeof window.mostrarToast === 'function') {
+          window.mostrarToast('Busca Rápida disponível (Ctrl + K)', msg, 'info');
+        }
+      }, 1400);
+    }
+    window.verificarDicaBuscaGlobal = verificarDicaBuscaGlobal;
+
+    function normalizarTextoBusca(str) {
+      return String(str || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function abrirBuscaGlobal(origem) {
+      if (isPopupAberto('popup-identificacao-operador')) return;
+      marcarBuscaGlobalComoUsada();
+      if (typeof window.abrirPopup === 'function') {
+        window.abrirPopup('popup-busca-global');
+      }
+      var input = document.getElementById('busca-global-input');
+      if (input) {
+        input.value = '';
+        setTimeout(function () { input.focus(); }, 40);
+      }
+      _buscaGlobalIndiceAtivo = 0;
+      executarBuscaGlobal();
+      if (app.UI) app.UI.refreshIcons(document.getElementById('popup-busca-global'));
+    }
+    window.abrirBuscaGlobal = abrirBuscaGlobal;
+
+    function fecharBuscaGlobal() {
+      if (typeof window.fecharPopup === 'function') {
+        window.fecharPopup('popup-busca-global');
+      }
+    }
+    window.fecharBuscaGlobal = fecharBuscaGlobal;
+
+    function definirFiltroBuscaGlobal(cat, btnEl) {
+      _buscaGlobalCatAtiva = cat || 'todos';
+      var wrap = document.getElementById('busca-global-filtros');
+      if (wrap) {
+        wrap.querySelectorAll('.cmdk-chip').forEach(function (b) {
+          b.classList.toggle('on', b.getAttribute('data-cat') === _buscaGlobalCatAtiva);
+        });
+      }
+      _buscaGlobalIndiceAtivo = 0;
+      executarBuscaGlobal();
+      var input = document.getElementById('busca-global-input');
+      if (input) input.focus();
+    }
+    window.definirFiltroBuscaGlobal = definirFiltroBuscaGlobal;
+
+    function coletarItensBuscaGlobal(termoNorm) {
+      var pracaAtiva = getPracaAtual();
+      var isUdi = pracaAtiva.indexOf('Uber') !== -1;
+      var daPraca = function (p) {
+        var s = String(p || '').trim();
+        return isUdi ? (s.indexOf('Uber') !== -1) : (!s || s.indexOf('Juiz') !== -1);
+      };
+      var lista = [];
+
+      function pontuar(titulo, extra) {
+        if (!termoNorm) return 1;
+        var tNorm = normalizarTextoBusca(titulo);
+        var eNorm = normalizarTextoBusca(extra);
+        if (tNorm === termoNorm) return 100;
+        if (tNorm.indexOf(termoNorm) === 0) return 80;
+        if (tNorm.indexOf(termoNorm) !== -1) return 60;
+        if (eNorm.indexOf(termoNorm) !== -1) return 35;
+        return 0;
+      }
+
+      if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'equipamentos') {
+        (Array.isArray(app.Store.catalogoEquipamentos) ? app.Store.catalogoEquipamentos : []).forEach(function (eq) {
+          if (!eq || !eq.id) return;
+          var extra = [eq.codigo_patrimonio, eq.numero_serie, eq.fabricante_modelo, eq.setor_local, eq.categoria, eq.praca, (eq.tags || []).join(' '), eq.obs_tecnicas].join(' ');
+          var score = pontuar(eq.nome || '', extra);
+          if (score > 0) {
+            if (daPraca(eq.praca)) score += 10;
+            lista.push({
+              cat: 'equipamentos',
+              id: String(eq.id),
+              score: score,
+              ico: 'cpu',
+              icoBg: '#EFF6FF',
+              icoColor: '#1D4ED8',
+              badge: 'Equipamento',
+              titulo: eq.nome || 'Equipamento',
+              sub: [eq.fabricante_modelo || eq.categoria, eq.setor_local, eq.praca || pracaAtiva, eq.codigo_patrimonio].filter(Boolean).join(' · ')
+            });
+          }
+        });
+      }
+
+      if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'ocorrencias') {
+        (Array.isArray(app.Store.ocorrencias) ? app.Store.ocorrencias : []).forEach(function (oc) {
+          if (!oc || !oc.id) return;
+          var extra = [oc.desc, oc.local, oc.resp, oc.prio, oc.status, oc.praca, oc.equipamento].join(' ');
+          var score = pontuar(oc.titulo || '', extra);
+          if (score > 0) {
+            if (daPraca(oc.praca)) score += 10;
+            if (oc.status === 'aberta') score += 8;
+            lista.push({
+              cat: 'ocorrencias',
+              id: String(oc.id),
+              score: score,
+              ico: oc.status === 'aberta' ? 'alert-circle' : 'check-circle-2',
+              icoBg: oc.status === 'aberta' ? '#FEF2F2' : '#F0FDF4',
+              icoColor: oc.status === 'aberta' ? '#DC2626' : '#15803D',
+              badge: oc.status === 'aberta' ? 'Ocorrência Aberta' : 'Ocorrência Resolvida',
+              titulo: oc.titulo || 'Ocorrência',
+              sub: [oc.prio || 'Média', oc.local, oc.resp || 'Equipe', oc.praca || pracaAtiva].filter(Boolean).join(' · ')
+            });
+          }
+        });
+      }
+
+      if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'historico') {
+        (Array.isArray(app.Store.historicoSeedData) ? app.Store.historicoSeedData : []).forEach(function (h) {
+          if (!h || !h.id) return;
+          var extra = [h.autor, h.categoria, h.data, h.praca, h.resumo, h.subtitulo].join(' ');
+          var score = pontuar(h.titulo || '', extra);
+          if (score > 0) {
+            if (daPraca(h.praca)) score += 10;
+            lista.push({
+              cat: 'historico',
+              id: String(h.id),
+              score: score,
+              ico: 'clock',
+              icoBg: '#F1F5F9',
+              icoColor: '#334155',
+              badge: h.categoria || 'Histórico',
+              titulo: h.titulo || 'Registro',
+              sub: [h.data, h.autor, h.praca].filter(Boolean).join(' · ')
+            });
+          }
+        });
+      }
+
+      if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'orcamento') {
+        (Array.isArray(app.Store.orcamentoSeedData) ? app.Store.orcamentoSeedData : []).forEach(function (o) {
+          if (!o || !o.id) return;
+          var tit = o.desc || o.descricao || 'Item de Orçamento';
+          var extra = [o.tipo, o.status, o.praca, o.prioridade || o.prio, o.justificativa].join(' ');
+          var score = pontuar(tit, extra);
+          if (score > 0) {
+            if (daPraca(o.praca)) score += 10;
+            lista.push({
+              cat: 'orcamento',
+              id: String(o.id),
+              score: score,
+              ico: 'wallet',
+              icoBg: '#FFFBEB',
+              icoColor: '#B45309',
+              badge: 'Orçamento · ' + (o.tipo || 'CAPEX'),
+              titulo: tit,
+              sub: [o.status || 'Proposto', o.praca || pracaAtiva, 'R$ ' + Number(o.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })].filter(Boolean).join(' · ')
+            });
+          }
+        });
+      }
+
+      lista.sort(function (a, b) { return b.score - a.score; });
+      return lista.slice(0, 24);
+    }
+
+    function executarBuscaGlobal() {
+      var input = document.getElementById('busca-global-input');
+      var resEl = document.getElementById('busca-global-resultados');
+      var cntEl = document.getElementById('busca-global-contador');
+      if (!resEl) return;
+      var termo = (input ? input.value : '').trim();
+      var termoNorm = normalizarTextoBusca(termo);
+      var itens = coletarItensBuscaGlobal(termoNorm);
+      _buscaGlobalResultadosAtuais = itens;
+      if (_buscaGlobalIndiceAtivo >= itens.length) _buscaGlobalIndiceAtivo = 0;
+
+      if (cntEl) {
+        cntEl.textContent = termo
+          ? (itens.length + ' resultado' + (itens.length === 1 ? '' : 's'))
+          : ('Sugestões rápidas (' + itens.length + ')');
+      }
+      if (itens.length === 0) {
+        resEl.innerHTML =
+          '<div style="text-align:center;padding:30px 16px;color:var(--muted);font-size:12.5px;">' +
+            'Nenhum resultado encontrado para <strong>"' + escapeHTML(termo) + '"</strong>.' +
+          '</div>';
+        return;
+      }
+
+      resEl.innerHTML = itens.map(function (it, idx) {
+        var ativo = (idx === _buscaGlobalIndiceAtivo);
+        return (
+          '<button type="button" class="cmdk-item' + (ativo ? ' active' : '') + '" data-cmdk-idx="' + idx + '" onclick="selecionarResultadoBuscaGlobal(' + idx + ')">' +
+            '<div class="cmdk-item-ico" style="background:' + it.icoBg + ';color:' + it.icoColor + ';">' +
+              '<i data-lucide="' + it.ico + '" style="width:15px;height:15px;"></i>' +
+            '</div>' +
+            '<div style="flex:1;min-width:0;">' +
+              '<div class="cmdk-item-title">' + escapeHTML(it.titulo) + '</div>' +
+              '<div class="cmdk-item-sub">' + escapeHTML(it.sub) + '</div>' +
+            '</div>' +
+            '<span class="cfg-op-badge" style="background:#F1F5F9;color:#475569;flex-shrink:0;">' + escapeHTML(it.badge) + '</span>' +
+          '</button>'
+        );
+      }).join('');
+      if (app.UI) app.UI.refreshIcons(resEl);
+    }
+    window.executarBuscaGlobal = executarBuscaGlobal;
+
+    function selecionarResultadoBuscaGlobal(idx) {
+      var it = _buscaGlobalResultadosAtuais[idx];
+      if (!it) return;
+      fecharBuscaGlobal();
+      if (it.cat === 'equipamentos') {
+        irPara('equipamentos');
+        setTimeout(function () {
+          if (typeof window.abrirFichaVidaEquipamento === 'function') window.abrirFichaVidaEquipamento(it.id);
+        }, 80);
+      } else if (it.cat === 'ocorrencias') {
+        irPara('dashboard');
+        setTimeout(function () {
+          if (typeof window.verDetalhesOcorrencia === 'function') window.verDetalhesOcorrencia(it.id);
+        }, 80);
+      } else if (it.cat === 'historico') {
+        irPara('historico');
+        setTimeout(function () {
+          if (typeof window.verDetalhesHistorico === 'function') window.verDetalhesHistorico(it.id);
+        }, 80);
+      } else if (it.cat === 'orcamento') {
+        irPara('orcamento');
+        setTimeout(function () {
+          if (typeof window.abrirDetalhesItemOrcamento === 'function') window.abrirDetalhesItemOrcamento(it.id);
+        }, 80);
+      }
+    }
+    window.selecionarResultadoBuscaGlobal = selecionarResultadoBuscaGlobal;
+
+    document.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+        e.preventDefault();
+        if (isPopupAberto('popup-busca-global')) {
+          fecharBuscaGlobal();
+        } else {
+          abrirBuscaGlobal('atalho');
+        }
+        return;
+      }
+      if (!isPopupAberto('popup-busca-global')) return;
+      var ov = document.getElementById('popup-busca-global');
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        fecharBuscaGlobal();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (_buscaGlobalResultadosAtuais.length > 0) {
+          _buscaGlobalIndiceAtivo = (_buscaGlobalIndiceAtivo + 1) % _buscaGlobalResultadosAtuais.length;
+          executarBuscaGlobal();
+          var actD = ov && ov.querySelector('.cmdk-item.active');
+          if (actD && actD.scrollIntoView) actD.scrollIntoView({ block: 'nearest' });
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (_buscaGlobalResultadosAtuais.length > 0) {
+          _buscaGlobalIndiceAtivo = (_buscaGlobalIndiceAtivo - 1 + _buscaGlobalResultadosAtuais.length) % _buscaGlobalResultadosAtuais.length;
+          executarBuscaGlobal();
+          var actU = ov && ov.querySelector('.cmdk-item.active');
+          if (actU && actU.scrollIntoView) actU.scrollIntoView({ block: 'nearest' });
+        }
+      } else if (e.key === 'Enter') {
+        var ativoEl = document.activeElement;
+        if (ativoEl && ativoEl.id === 'busca-global-input' && _buscaGlobalResultadosAtuais.length > 0) {
+          e.preventDefault();
+          selecionarResultadoBuscaGlobal(_buscaGlobalIndiceAtivo);
+        }
+      }
+    });
+
+    /* Fecha busca global ao clicar fora do card */
+    document.addEventListener('click', function (e) {
+      var ov = document.getElementById('popup-busca-global');
+      if (ov && e.target === ov && isPopupAberto('popup-busca-global')) {
+        fecharBuscaGlobal();
+      }
+    });
+
+    /* Primeira checagem suave na aba inicial (Ocorrências) após o login/boot */
+    setTimeout(function () {
+      var activePage = document.querySelector('.page.active');
+      if (activePage && activePage.id === 'page-dashboard') {
+        verificarDicaBuscaGlobal('dashboard');
+      }
+    }, 2600);
   });
 })(window, document, window.TVApp);
 (function (window, document, TVApp) {
@@ -6261,9 +7006,15 @@
 
     function carregarOperadoresSugeridos() {
       if (!window.DBService || typeof window.DBService.select !== 'function') return;
-      window.DBService.select('operadores', 'select=id,nome&ativo=eq.true&order=nome.asc')
+      window.DBService.select('operadores_publico', 'select=id,nome&ativo=eq.true&order=nome.asc')
         .then(function (res) {
-          if (!res.ok || !Array.isArray(res.data) || res.data.length === 0) return;
+          if (res.status === 404) {
+            return window.DBService.select('operadores', 'select=id,nome&ativo=eq.true&order=nome.asc');
+          }
+          return res;
+        })
+        .then(function (res) {
+          if (!res || !res.ok || !Array.isArray(res.data) || res.data.length === 0) return;
           operadoresMap = {};
           res.data.forEach(function (op) {
             if (op && op.nome) operadoresMap[op.nome.trim()] = op.id;
@@ -10174,57 +10925,306 @@
     }
     window.atualizarUIStatusBancoConfig = atualizarUIStatusBancoConfig;
 
-    /* ─── Segurança da Conta: Alterar Própria Senha & Reset por TI/ADM ─── */
+    /* ─── Segurança da Conta: Alterar Própria Senha, Reset & Gestão de Operadores (TI/ADM e Gestor) ─── */
     var _operadoresAdminCarregados = false;
+    var _listaOperadoresAdmin = [];
+
     function atualizarUISegurancaConfig() {
       var adminWrap = document.getElementById('cfg-admin-reset-wrap');
-      if (!adminWrap) return;
+      var gestaoCard = document.getElementById('cfg-card-gestao-operadores');
       var ehAdmin = Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], '', true);
-      adminWrap.style.display = ehAdmin ? 'block' : 'none';
+      if (adminWrap) adminWrap.style.display = ehAdmin ? 'block' : 'none';
+      if (gestaoCard) gestaoCard.style.display = ehAdmin ? 'block' : 'none';
       if (ehAdmin && !_operadoresAdminCarregados) {
-        carregarOperadoresParaResetAdmin();
+        carregarGestaoOperadoresConfig(false);
       }
-      if (app.UI) app.UI.refreshIcons(document.getElementById('cfg-card-seguranca'));
+      if (app.UI) {
+        app.UI.refreshIcons(document.getElementById('cfg-card-seguranca'));
+        if (gestaoCard) app.UI.refreshIcons(gestaoCard);
+      }
+    }
+
+    function preencherSelectResetOperadoresAdmin(lista) {
+      var sel = document.getElementById('cfg-admin-reset-select');
+      if (!sel) return;
+      var meuEmail = Session.getUserEmail().toLowerCase();
+      var ativos = (Array.isArray(lista) ? lista : []).filter(function (op) { return op && op.ativo !== false && op.email; });
+      var opcoes = '<option value="">Selecione um operador...</option>';
+      ativos.forEach(function (op) {
+        var em = String(op.email).trim();
+        var extra = (op.possui_senha === false) ? ' — sem senha' : '';
+        var lbl = (op.nome || em) + ' (' + em + ')' + (op.praca ? ' · ' + op.praca : '') + extra;
+        if (em.toLowerCase() === meuEmail) lbl += ' [Você]';
+        opcoes += '<option value="' + escapeHTML(em) + '" data-op-id="' + escapeHTML(op.id || '') + '" data-op-nome="' + escapeHTML(op.nome || em) + '">' + escapeHTML(lbl) + '</option>';
+      });
+      sel.innerHTML = opcoes;
     }
 
     async function carregarOperadoresParaResetAdmin() {
-      var sel = document.getElementById('cfg-admin-reset-select');
-      if (!sel || !window.DBService || typeof window.DBService.select !== 'function') return;
-      if (typeof window.isEstacaoConectadaTV === 'function' && !window.isEstacaoConectadaTV()) {
-        sel.innerHTML = '<option value="">Conecte ao banco para carregar operadores</option>';
+      return carregarGestaoOperadoresConfig(true);
+    }
+
+    async function carregarGestaoOperadoresConfig(forcar) {
+      var ehAdmin = Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], '', true);
+      if (!ehAdmin) return;
+      if (_operadoresAdminCarregados && !forcar) {
+        renderTabelaGestaoOperadores();
         return;
       }
+      var tbody = document.getElementById('cfg-op-tbody');
+      var sel = document.getElementById('cfg-admin-reset-select');
+      if (!window.DBService || typeof window.DBService.select !== 'function') return;
+      if (typeof window.isEstacaoConectadaTV === 'function' && !window.isEstacaoConectadaTV()) {
+        if (sel) sel.innerHTML = '<option value="">Conecte ao banco para carregar operadores</option>';
+        if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px;">Conecte esta estação ao banco para gerenciar operadores.</td></tr>';
+        return;
+      }
+      if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px;">Carregando operadores...</td></tr>';
       try {
         var res = await window.DBService.select(
           'operadores_publico',
-          'ativo=eq.true&select=id,nome,email,praca,tag_perfil,possui_senha&order=nome.asc&limit=300'
+          'select=id,nome,email,cargo,tag_perfil,praca,ativo,possui_senha&order=ativo.desc,nome.asc&limit=300'
         );
         if (res.status === 404) {
           res = await window.DBService.select(
             'operadores',
-            'ativo=eq.true&select=id,nome,email,praca,tag_perfil&order=nome.asc&limit=300'
+            'select=id,nome,email,cargo,tag_perfil,praca,ativo&order=ativo.desc,nome.asc&limit=300'
           );
         }
         if (!res.ok || !Array.isArray(res.data)) {
-          sel.innerHTML = '<option value="">Não foi possível carregar operadores</option>';
+          if (sel) sel.innerHTML = '<option value="">Não foi possível carregar operadores</option>';
+          if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#DC2626;padding:16px;">Não foi possível carregar os operadores do banco.</td></tr>';
           return;
         }
         _operadoresAdminCarregados = true;
-        var meuEmail = Session.getUserEmail().toLowerCase();
-        var opcoes = '<option value="">Selecione um operador...</option>';
-        res.data.forEach(function (op) {
-          if (!op || !op.email) return;
-          var em = String(op.email).trim();
-          var extra = (op.possui_senha === false) ? ' — sem senha' : '';
-          var lbl = (op.nome || em) + ' (' + em + ')' + (op.praca ? ' · ' + op.praca : '') + extra;
-          if (em.toLowerCase() === meuEmail) lbl += ' [Você]';
-          opcoes += '<option value="' + escapeHTML(em) + '" data-op-id="' + escapeHTML(op.id || '') + '" data-op-nome="' + escapeHTML(op.nome || em) + '">' + escapeHTML(lbl) + '</option>';
-        });
-        sel.innerHTML = opcoes;
+        _listaOperadoresAdmin = res.data.slice();
+        preencherSelectResetOperadoresAdmin(_listaOperadoresAdmin);
+        renderTabelaGestaoOperadores();
       } catch (e) {
-        sel.innerHTML = '<option value="">Erro ao carregar operadores</option>';
+        if (sel) sel.innerHTML = '<option value="">Erro ao carregar operadores</option>';
+        if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#DC2626;padding:16px;">Erro de conexão ao consultar operadores.</td></tr>';
       }
     }
+    window.carregarGestaoOperadoresConfig = carregarGestaoOperadoresConfig;
+
+    function renderTabelaGestaoOperadores() {
+      var tbody = document.getElementById('cfg-op-tbody');
+      var badge = document.getElementById('cfg-op-resumo-badge');
+      if (!tbody) return;
+      var totalAtivos = _listaOperadoresAdmin.filter(function (o) { return o && o.ativo !== false; }).length;
+      var totalInativos = _listaOperadoresAdmin.length - totalAtivos;
+      if (badge) {
+        badge.textContent = '(' + totalAtivos + ' ativos' + (totalInativos > 0 ? (' · ' + totalInativos + ' inativos') : '') + ')';
+      }
+      var buscaEl = document.getElementById('cfg-op-busca');
+      var termo = (buscaEl ? buscaEl.value : '').trim().toLowerCase();
+      var filtrados = _listaOperadoresAdmin.filter(function (op) {
+        if (!op) return false;
+        if (!termo) return true;
+        var hay = [op.nome, op.email, op.cargo, op.praca, op.tag_perfil].join(' ').toLowerCase();
+        return hay.indexOf(termo) !== -1;
+      });
+      if (filtrados.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px;">Nenhum operador encontrado para o filtro informado.</td></tr>';
+        return;
+      }
+      var meuEmail = Session.getUserEmail().toLowerCase();
+      tbody.innerHTML = filtrados.map(function (op) {
+        var ativo = op.ativo !== false;
+        var em = String(op.email || '').trim();
+        var ehProprio = (em.toLowerCase() === meuEmail && meuEmail !== '');
+        var tag = String(op.tag_perfil || 'Tecnico').trim();
+        var tagBg = (tag === 'TI/ADM' || tag === 'ADM' || tag === 'TI') ? '#EEF2FF' : (tag === 'Gestor' ? '#FEF3C7' : '#F1F5F9');
+        var tagCor = (tag === 'TI/ADM' || tag === 'ADM' || tag === 'TI') ? '#3730A3' : (tag === 'Gestor' ? '#92400E' : '#334155');
+        var statusSenha = (op.possui_senha === false)
+          ? '<span class="cfg-op-badge" style="background:#FFFBEB;color:#B45309;border:1px solid #FDE68A;">1º acesso</span>'
+          : '<span class="cfg-op-badge" style="background:#F0FDF4;color:#15803D;border:1px solid #BBF7D0;">Senha ativa</span>';
+        var statusConta = ativo
+          ? '<span class="cfg-op-badge" style="background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">Ativo</span>'
+          : '<span class="cfg-op-badge" style="background:#FEF2F2;color:#B91C1C;border:1px solid #FECACA;">Inativo</span>';
+        var idJs = escapeJSString(String(op.id || ''));
+        return (
+          '<tr class="' + (ativo ? '' : 'cfg-op-row-inativo') + '">' +
+            '<td>' +
+              '<div style="font-weight:700;color:var(--txt);">' + escapeHTML(op.nome || 'Sem nome') + (ehProprio ? ' <span style="font-size:10px;color:var(--blue);font-weight:700;">(Você)</span>' : '') + '</div>' +
+              '<div style="font-size:11px;color:var(--muted);">' + escapeHTML(em || '—') + '</div>' +
+            '</td>' +
+            '<td>' +
+              '<div style="color:var(--txt2);font-weight:600;">' + escapeHTML(op.cargo || 'Técnico de Operações') + '</div>' +
+              '<div style="font-size:11px;color:var(--muted);">' + escapeHTML(op.praca || 'Juiz de Fora') + '</div>' +
+            '</td>' +
+            '<td><span class="cfg-op-badge" style="background:' + tagBg + ';color:' + tagCor + ';">' + escapeHTML(tag) + '</span></td>' +
+            '<td><div style="display:flex;flex-wrap:wrap;gap:4px;">' + statusConta + (ativo ? statusSenha : '') + '</div></td>' +
+            '<td style="text-align:right;white-space:nowrap;">' +
+              '<button type="button" class="btn btn-ghost btn-xs" onclick="editarOperadorAdminConfig(\'' + idJs + '\')" style="margin-right:4px;" title="Editar dados do operador">Editar</button>' +
+              (ehProprio
+                ? '<span style="font-size:10.5px;color:var(--muted);padding:0 4px;">Conta atual</span>'
+                : '<button type="button" class="btn btn-ghost btn-xs" onclick="alternarStatusOperadorAdminConfig(\'' + idJs + '\',' + (ativo ? 'false' : 'true') + ')" style="color:' + (ativo ? '#DC2626' : '#15803D') + ';border-color:' + (ativo ? '#FECACA' : '#BBF7D0') + ';">' + (ativo ? 'Desativar' : 'Reativar') + '</button>') +
+            '</td>' +
+          '</tr>'
+        );
+      }).join('');
+    }
+    window.renderTabelaGestaoOperadores = renderTabelaGestaoOperadores;
+
+    function abrirFormNovoOperadorConfig() {
+      if (!Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], 'cadastrar operador')) return;
+      var wrap = document.getElementById('cfg-op-form-wrap');
+      var tit  = document.getElementById('cfg-op-form-titulo');
+      var msgEl = document.getElementById('cfg-op-msg');
+      if (msgEl) msgEl.style.display = 'none';
+      if (document.getElementById('cfg-op-edit-id')) document.getElementById('cfg-op-edit-id').value = '';
+      if (document.getElementById('cfg-op-nome')) document.getElementById('cfg-op-nome').value = '';
+      if (document.getElementById('cfg-op-email')) document.getElementById('cfg-op-email').value = '';
+      if (document.getElementById('cfg-op-cargo')) document.getElementById('cfg-op-cargo').value = 'Técnico de Operações';
+      if (document.getElementById('cfg-op-perfil')) document.getElementById('cfg-op-perfil').value = 'Tecnico';
+      if (document.getElementById('cfg-op-praca')) document.getElementById('cfg-op-praca').value = Session.getPracaAtual();
+      if (tit) tit.textContent = 'Cadastrar Novo Operador';
+      if (wrap) wrap.style.display = 'block';
+      var nomeIn = document.getElementById('cfg-op-nome');
+      if (nomeIn) setTimeout(function () { nomeIn.focus(); }, 60);
+    }
+    window.abrirFormNovoOperadorConfig = abrirFormNovoOperadorConfig;
+
+    function editarOperadorAdminConfig(id) {
+      if (!Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], 'editar operador')) return;
+      var op = _listaOperadoresAdmin.find(function (o) { return o && String(o.id) === String(id); });
+      if (!op) return;
+      var wrap = document.getElementById('cfg-op-form-wrap');
+      var tit  = document.getElementById('cfg-op-form-titulo');
+      var msgEl = document.getElementById('cfg-op-msg');
+      if (msgEl) msgEl.style.display = 'none';
+      if (document.getElementById('cfg-op-edit-id')) document.getElementById('cfg-op-edit-id').value = String(op.id || '');
+      if (document.getElementById('cfg-op-nome')) document.getElementById('cfg-op-nome').value = op.nome || '';
+      if (document.getElementById('cfg-op-email')) document.getElementById('cfg-op-email').value = op.email || '';
+      if (document.getElementById('cfg-op-cargo')) document.getElementById('cfg-op-cargo').value = op.cargo || 'Técnico de Operações';
+      var selPerfil = document.getElementById('cfg-op-perfil');
+      if (selPerfil) {
+        var tagVal = String(op.tag_perfil || 'Tecnico').trim();
+        selPerfil.value = (tagVal === 'ADM' || tagVal === 'TI') ? 'TI/ADM' : (tagVal === 'Gestor' ? 'Gestor' : (tagVal === 'TI/ADM' ? 'TI/ADM' : 'Tecnico'));
+      }
+      var selPraca = document.getElementById('cfg-op-praca');
+      if (selPraca) {
+        selPraca.value = String(op.praca || '').indexOf('Uber') !== -1 ? 'Uberlândia' : 'Juiz de Fora';
+      }
+      if (tit) tit.textContent = 'Editar Operador — ' + (op.nome || op.email);
+      if (wrap) wrap.style.display = 'block';
+      var nomeIn = document.getElementById('cfg-op-nome');
+      if (nomeIn) setTimeout(function () { nomeIn.focus(); }, 60);
+    }
+    window.editarOperadorAdminConfig = editarOperadorAdminConfig;
+
+    function fecharFormOperadorConfig() {
+      var wrap = document.getElementById('cfg-op-form-wrap');
+      if (wrap) wrap.style.display = 'none';
+      if (document.getElementById('cfg-op-edit-id')) document.getElementById('cfg-op-edit-id').value = '';
+    }
+    window.fecharFormOperadorConfig = fecharFormOperadorConfig;
+
+    async function salvarOperadorAdminConfig(btnEl) {
+      if (!Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], 'salvar operador')) return;
+      var msgEl = document.getElementById('cfg-op-msg');
+      var editId = (document.getElementById('cfg-op-edit-id') ? document.getElementById('cfg-op-edit-id').value : '').trim();
+      var nome   = (document.getElementById('cfg-op-nome') ? document.getElementById('cfg-op-nome').value : '').trim();
+      var email  = (document.getElementById('cfg-op-email') ? document.getElementById('cfg-op-email').value : '').trim().toLowerCase();
+      var cargo  = (document.getElementById('cfg-op-cargo') ? document.getElementById('cfg-op-cargo').value : '').trim() || 'Técnico de Operações';
+      var perfil = (document.getElementById('cfg-op-perfil') ? document.getElementById('cfg-op-perfil').value : 'Tecnico').trim();
+      var praca  = (document.getElementById('cfg-op-praca') ? document.getElementById('cfg-op-praca').value : 'Juiz de Fora').trim();
+
+      if (nome.length < 3) {
+        exibirMsgLogin(msgEl, 'Informe o <strong>nome completo</strong> do operador (mínimo 3 caracteres).', 'erro');
+        return;
+      }
+      if (!/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) {
+        exibirMsgLogin(msgEl, 'Informe um <strong>e-mail corporativo</strong> válido.', 'erro');
+        return;
+      }
+
+      var btn = btnEl || document.getElementById('btn-cfg-op-salvar');
+      var txtOrig = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+      exibirMsgLogin(msgEl, 'Salvando operador no banco PostgreSQL...', 'info');
+      try {
+        var resRpc = await window.DBService.rpc('salvar_operador_admin', {
+          p_email_admin: Session.getUserEmail(),
+          p_id: editId || null,
+          p_nome: nome,
+          p_email: email,
+          p_cargo: cargo,
+          p_tag_perfil: perfil,
+          p_praca: praca
+        });
+        if (resRpc.status === 404) {
+          exibirMsgLogin(msgEl, '⚠️ A função <code>salvar_operador_admin</code> ainda não está instalada no Supabase. Execute o SQL de Gestão de Operadores primeiro.', 'erro');
+          return;
+        }
+        var payload = Array.isArray(resRpc.data) ? resRpc.data[0] : resRpc.data;
+        if (!resRpc.ok || !payload || payload.ok !== true) {
+          var mot = payload && (payload.motivo || payload.error);
+          var txtErr = 'Não foi possível salvar o operador.';
+          if (mot === 'email_duplicado') txtErr = 'Já existe outro operador cadastrado com este e-mail.';
+          else if (mot === 'nome_duplicado') txtErr = 'Já existe outro operador cadastrado com este nome.';
+          else if (mot === 'sem_permissao' || mot === 'admin_nao_autorizado') txtErr = 'Seu perfil não tem permissão para gerenciar operadores.';
+          else if (mot) txtErr = 'Erro ao salvar operador (' + escapeHTML(mot) + ').';
+          exibirMsgLogin(msgEl, '❌ ' + txtErr, 'erro');
+          return;
+        }
+        fecharFormOperadorConfig();
+        await carregarGestaoOperadoresConfig(true);
+        var acaoTxt = editId ? 'atualizado' : 'cadastrado (1º acesso liberado)';
+        exibirMsgLogin(msgEl, '✅ Operador <strong>' + escapeHTML(nome) + '</strong> ' + acaoTxt + ' com sucesso!', 'ok');
+        if (typeof window.mostrarToast === 'function') {
+          window.mostrarToast('Operador Salvo', nome + ' foi ' + acaoTxt + '.', 'success');
+        }
+      } catch (err) {
+        exibirMsgLogin(msgEl, 'Erro de conexão ao salvar operador: ' + escapeHTML((err && err.message) || 'falha de rede'), 'erro');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = txtOrig;
+          if (app.UI) app.UI.refreshIcons(btn);
+        }
+      }
+    }
+    window.salvarOperadorAdminConfig = salvarOperadorAdminConfig;
+
+    async function alternarStatusOperadorAdminConfig(id, novoAtivo) {
+      if (!Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], 'alterar status de operador')) return;
+      var op = _listaOperadoresAdmin.find(function (o) { return o && String(o.id) === String(id); });
+      if (!op) return;
+      var msgEl = document.getElementById('cfg-op-msg');
+      var acao = novoAtivo ? 'reativar' : 'desativar';
+      if (!confirm('Deseja ' + acao + ' o acesso de "' + (op.nome || op.email) + '"?')) return;
+      exibirMsgLogin(msgEl, (novoAtivo ? 'Reativando' : 'Desativando') + ' acesso de <strong>' + escapeHTML(op.nome || op.email) + '</strong>...', 'info');
+      try {
+        var resRpc = await window.DBService.rpc('alterar_status_operador_admin', {
+          p_email_admin: Session.getUserEmail(),
+          p_id: String(op.id),
+          p_ativo: Boolean(novoAtivo)
+        });
+        if (resRpc.status === 404) {
+          exibirMsgLogin(msgEl, '⚠️ A função <code>alterar_status_operador_admin</code> ainda não está instalada no Supabase.', 'erro');
+          return;
+        }
+        var payload = Array.isArray(resRpc.data) ? resRpc.data[0] : resRpc.data;
+        if (!resRpc.ok || !payload || payload.ok !== true) {
+          var mot = payload && (payload.motivo || payload.error);
+          var txtErr = mot === 'auto_desativacao_bloqueada'
+            ? 'Você não pode desativar a própria conta logada.'
+            : ('Não foi possível alterar o status (' + escapeHTML(mot || ('HTTP ' + (resRpc.status || 0))) + ').');
+          exibirMsgLogin(msgEl, '❌ ' + txtErr, 'erro');
+          return;
+        }
+        await carregarGestaoOperadoresConfig(true);
+        exibirMsgLogin(msgEl, '✅ Acesso de <strong>' + escapeHTML(op.nome || op.email) + '</strong> ' + (novoAtivo ? 'reativado' : 'desativado') + ' com sucesso.', 'ok');
+        if (typeof window.mostrarToast === 'function') {
+          window.mostrarToast('Status Atualizado', (op.nome || op.email) + ' agora está ' + (novoAtivo ? 'ativo' : 'inativo') + '.', 'success');
+        }
+      } catch (err) {
+        exibirMsgLogin(msgEl, 'Erro ao atualizar status: ' + escapeHTML((err && err.message) || 'falha de rede'), 'erro');
+      }
+    }
+    window.alternarStatusOperadorAdminConfig = alternarStatusOperadorAdminConfig;
 
     async function alterarPropriaSenhaConfig(btnEl) {
       var msgEl = document.getElementById('cfg-senha-msg');
