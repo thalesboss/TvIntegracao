@@ -703,8 +703,10 @@
               }
             });
             Store.historicoSeedData = remoteFiltered;
+            Store._historicoSyncConcluido = true;
+            Store._historicoSyncTruncado = (res.data.length >= 500);
             Storage.setJSON(KEYS.HISTORICO_CACHE, Storage.stripHeavyMediaForCache(Store.historicoSeedData));
-            EventBus.emit('historico:synced', { list: Store.historicoSeedData });
+            EventBus.emit('historico:synced', { list: Store.historicoSeedData, truncado: Store._historicoSyncTruncado });
             app.requestRender(true);
           })
           .catch(function (err) {

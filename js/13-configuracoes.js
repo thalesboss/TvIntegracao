@@ -255,12 +255,102 @@
       if (sRole) sRole.textContent = labelCargo;
       var cfgCargo = document.getElementById('cfg-cargo');
       if (cfgCargo) cfgCargo.value = labelCargo;
+      try { atualizarUISegurancaConfig(); } catch (eSeg) {}
     }
     window.aplicarPerfilOperadorAutenticado = aplicarPerfilOperadorAutenticado;
+
+    function toggleVisibilidadeSenha(inputId, btnEl) {
+      var inp = document.getElementById(inputId);
+      if (!inp) return;
+      var mostrar = inp.type === 'password';
+      inp.type = mostrar ? 'text' : 'password';
+      if (btnEl) {
+        var ico = btnEl.querySelector('svg, i');
+        if (ico) {
+          btnEl.innerHTML = '<i data-lucide="' + (mostrar ? 'eye-off' : 'eye') + '" style="width:15px;height:15px;"></i>';
+          if (app.UI) app.UI.refreshIcons(btnEl);
+        }
+      }
+    }
+    window.toggleVisibilidadeSenha = toggleVisibilidadeSenha;
+
+    function atualizarFeedbackSenhaRecuperacao() {
+      var hintEl = document.getElementById('ident-rec-senha-hint');
+      if (!hintEl) return;
+      var s1 = (document.getElementById('ident-rec-nova-senha') ? document.getElementById('ident-rec-nova-senha').value : '').trim();
+      var s2 = (document.getElementById('ident-rec-confirma-senha') ? document.getElementById('ident-rec-confirma-senha').value : '').trim();
+      if (!s1 && !s2) {
+        hintEl.style.display = 'none';
+        return;
+      }
+      hintEl.style.display = 'block';
+      if (s1.length < 6) {
+        hintEl.style.color = '#B45309';
+        hintEl.textContent = 'A nova senha precisa ter pelo menos 6 caracteres (' + s1.length + '/6).';
+      } else if (s2 && s1 !== s2) {
+        hintEl.style.color = '#DC2626';
+        hintEl.textContent = 'As senhas digitadas ainda não coincidem.';
+      } else if (s2 && s1 === s2) {
+        hintEl.style.color = '#15803D';
+        hintEl.textContent = '✓ Senhas conferem.';
+      } else {
+        hintEl.style.color = '#1D4ED8';
+        hintEl.textContent = 'Repita a nova senha abaixo para confirmar.';
+      }
+    }
+    window.atualizarFeedbackSenhaRecuperacao = atualizarFeedbackSenhaRecuperacao;
+
+    function limparCamposRecuperacaoSenha() {
+      ['ident-rec-codigo', 'ident-rec-nova-senha', 'ident-rec-confirma-senha'].forEach(function (fid) {
+        var el = document.getElementById(fid);
+        if (el) el.value = '';
+      });
+      var hintEl = document.getElementById('ident-rec-senha-hint');
+      if (hintEl) hintEl.style.display = 'none';
+    }
+
+    var _cooldownRecTimer = null;
+    function pararCooldownReenvioCodigo() {
+      if (_cooldownRecTimer) {
+        clearInterval(_cooldownRecTimer);
+        _cooldownRecTimer = null;
+      }
+      var btnReenv = document.getElementById('btn-reenviar-codigo-rec');
+      if (btnReenv) {
+        btnReenv.disabled = false;
+        btnReenv.style.opacity = '';
+        btnReenv.style.cursor = 'pointer';
+        btnReenv.textContent = 'Reenviar código';
+      }
+    }
+
+    function iniciarCooldownReenvioCodigo(segundos) {
+      pararCooldownReenvioCodigo();
+      var restante = Math.max(1, Number(segundos) || 30);
+      var btnReenv = document.getElementById('btn-reenviar-codigo-rec');
+      function atualizarBtn() {
+        if (!btnReenv) return;
+        if (restante <= 0) {
+          pararCooldownReenvioCodigo();
+          return;
+        }
+        btnReenv.disabled = true;
+        btnReenv.style.opacity = '0.6';
+        btnReenv.style.cursor = 'not-allowed';
+        btnReenv.textContent = 'Reenviar em ' + restante + 's';
+      }
+      atualizarBtn();
+      _cooldownRecTimer = setInterval(function () {
+        restante--;
+        atualizarBtn();
+      }, 1000);
+    }
 
     function resetarFluxoEmailIdentificacao() {
       window._operadorLoginPendente = null;
       window._modoRecuperacaoSenha = false;
+      pararCooldownReenvioCodigo();
+      limparCamposRecuperacaoSenha();
       var emailInput = document.getElementById('ident-operador-email');
       var cardEl     = document.getElementById('ident-operador-card');
       var boxCriar   = document.getElementById('ident-box-criar-senha');
@@ -285,75 +375,129 @@
     }
     window.resetarFluxoEmailIdentificacao = resetarFluxoEmailIdentificacao;
 
+    function abrirTelaCodigoRecuperacaoExistente() {
+      var boxDig = document.getElementById('ident-box-digitar-senha');
+      var boxRec = document.getElementById('ident-box-recuperar-senha');
+      var btn    = document.getElementById('btn-confirmar-identificacao');
+      var msgEl  = document.getElementById('ident-chave-msg');
+      window._modoRecuperacaoSenha = true;
+      if (boxDig) boxDig.style.display = 'none';
+      if (boxRec) boxRec.style.display = 'flex';
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Redefinir Senha e Entrar';
+      }
+      exibirMsgLogin(msgEl, 'Informe o <strong>código de 6 dígitos</strong> já recebido no seu e-mail e defina sua nova senha.', 'info');
+      var codEl = document.getElementById('ident-rec-codigo');
+      if (codEl) setTimeout(function () { codEl.focus(); }, 80);
+    }
+    window.abrirTelaCodigoRecuperacaoExistente = abrirTelaCodigoRecuperacaoExistente;
+
     var _ultimoEnvioCodigoRec = 0;
+    var _enviandoCodigoRec = false;
     async function solicitarRecuperacaoSenha() {
+      if (_enviandoCodigoRec) return;
       var op = window._operadorLoginPendente;
       var emailInput = document.getElementById('ident-operador-email');
       var email = ((op && op.email) || (emailInput ? emailInput.value : '') || '').trim().toLowerCase();
       var msgEl = document.getElementById('ident-chave-msg');
-      if (!email) return;
+      if (!email) {
+        exibirMsgLogin(msgEl, 'Informe primeiro o seu <strong>e-mail corporativo</strong>.', 'erro');
+        return;
+      }
 
       var agora = Date.now();
-      if (agora - _ultimoEnvioCodigoRec < 30000) {
-        var falta = Math.ceil((30000 - (agora - _ultimoEnvioCodigoRec)) / 1000);
+      if (agora - _ultimoEnvioCodigoRec < 45000) {
+        var falta = Math.ceil((45000 - (agora - _ultimoEnvioCodigoRec)) / 1000);
         exibirMsgLogin(msgEl, 'Aguarde <strong>' + falta + 's</strong> antes de solicitar um novo código.', 'info');
         return;
       }
 
       var relayUrl = typeof app.getEmailRelayUrl === 'function' ? app.getEmailRelayUrl() : '';
       if (!relayUrl) {
-        exibirMsgLogin(msgEl, 'Serviço de envio de e-mail não configurado nesta estação.', 'erro');
+        exibirMsgLogin(msgEl, 'Serviço de envio de e-mail não configurado nesta estação. Solicite o reset de senha à <strong>TI/ADM</strong>.', 'erro');
         return;
       }
 
       var boxDig = document.getElementById('ident-box-digitar-senha');
       var boxRec = document.getElementById('ident-box-recuperar-senha');
       var btn    = document.getElementById('btn-confirmar-identificacao');
+      var btnReenv = document.getElementById('btn-reenviar-codigo-rec');
       window._modoRecuperacaoSenha = true;
       if (boxDig) boxDig.style.display = 'none';
       if (boxRec) boxRec.style.display = 'flex';
       if (btn) btn.textContent = 'Redefinir Senha e Entrar';
+      if (btnReenv) {
+        btnReenv.disabled = true;
+        btnReenv.style.opacity = '0.6';
+        btnReenv.textContent = 'Enviando...';
+      }
 
       exibirMsgLogin(msgEl, 'Enviando código de verificação para <strong>' + escapeHTML(email) + '</strong>...', 'info');
+      _enviandoCodigoRec = true;
       _ultimoEnvioCodigoRec = agora;
+
+      var abortCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timeoutId = abortCtrl ? setTimeout(function () { abortCtrl.abort(); }, 20000) : null;
       try {
-        var resMail = await fetch(relayUrl, {
+        var fetchOpts = {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
             action: 'recuperar_senha',
             email: email,
-            nome: (op && op.nome) ? op.nome : 'Operador',
-            sessionToken: (Session && typeof Session.getAccessToken === 'function') ? Session.getAccessToken() : ''
+            nome: (op && op.nome) ? op.nome : 'Operador'
           })
-        });
+        };
+        if (abortCtrl) fetchOpts.signal = abortCtrl.signal;
+
+        var resMail = await fetch(relayUrl, fetchOpts);
+        if (timeoutId) clearTimeout(timeoutId);
         if (!resMail.ok) {
           throw new Error('HTTP ' + resMail.status);
         }
         var respTxt = '';
-        try { respTxt = await resMail.text(); } catch (eTxt) {}
-        if (respTxt) {
-          try {
-            var respJson = JSON.parse(respTxt);
-            if (respJson && respJson.ok === false) {
-              throw new Error(respJson.error || respJson.message || 'Falha no envio do código');
-            }
-          } catch (eJson) {
-            if (eJson && eJson.name !== 'SyntaxError') throw eJson;
-          }
+        try { respTxt = (await resMail.text() || '').trim(); } catch (eTxt) {}
+        if (!respTxt) {
+          throw new Error('Resposta vazia do serviço de e-mail (relay sem suporte a recuperar_senha)');
         }
+        if (respTxt.charAt(0) === '<' || /^<!doctype/i.test(respTxt) || /<html/i.test(respTxt)) {
+          throw new Error('O serviço de e-mail retornou HTML em vez de JSON (verifique a implantação pública do Apps Script)');
+        }
+        var respJson = null;
+        try {
+          respJson = JSON.parse(respTxt);
+        } catch (eJson) {
+          throw new Error('Resposta inválida do serviço de e-mail (formato não-JSON)');
+        }
+        if (!respJson || respJson.ok !== true) {
+          throw new Error((respJson && (respJson.error || respJson.message)) || 'O serviço de e-mail não confirmou o envio do código');
+        }
+        iniciarCooldownReenvioCodigo(45);
         exibirMsgLogin(msgEl, '📩 Código enviado! Confira sua caixa de entrada (ou spam) em <strong>' + escapeHTML(email) + '</strong>.', 'ok');
         var codEl = document.getElementById('ident-rec-codigo');
         if (codEl) { codEl.value = ''; setTimeout(function () { codEl.focus(); }, 100); }
       } catch (err) {
+        if (timeoutId) clearTimeout(timeoutId);
         _ultimoEnvioCodigoRec = 0;
-        exibirMsgLogin(msgEl, 'Não foi possível enviar o código por e-mail (' + escapeHTML((err && err.message) || 'erro de rede') + '). Tente novamente.', 'erro');
+        pararCooldownReenvioCodigo();
+        var errMsg = (err && err.name === 'AbortError')
+          ? 'tempo limite excedido (20s)'
+          : ((err && err.message) || 'erro de rede');
+        exibirMsgLogin(
+          msgEl,
+          '❌ Não foi possível enviar o código por e-mail (<strong>' + escapeHTML(errMsg) + '</strong>).<br><span style="font-size:11px;">Se o problema persistir, solicite à <strong>TI/ADM</strong> a liberação de 1º acesso em <em>Configurações → Segurança &amp; Senha</em>.</span>',
+          'erro'
+        );
+      } finally {
+        _enviandoCodigoRec = false;
       }
     }
     window.solicitarRecuperacaoSenha = solicitarRecuperacaoSenha;
 
     function voltarLoginRecuperacaoSenha() {
       window._modoRecuperacaoSenha = false;
+      limparCamposRecuperacaoSenha();
       var boxDig = document.getElementById('ident-box-digitar-senha');
       var boxRec = document.getElementById('ident-box-recuperar-senha');
       var msgEl  = document.getElementById('ident-chave-msg');
@@ -573,17 +717,33 @@
             { p_email: opAtivo.email || email, p_codigo_hash: codHash, p_nova_senha_hash: novaSenhaHash },
             reqOpts
           );
-          if (!resReset.ok || !resReset.data || !resReset.data.ok) {
-            var motivo = (resReset.data && resReset.data.motivo) || '';
+          var resetPayload = Array.isArray(resReset.data) ? resReset.data[0] : resReset.data;
+          var resetOk = resReset.ok && (resetPayload === true || Boolean(resetPayload && resetPayload.ok === true));
+          if (!resetOk) {
+            var motivo = (resetPayload && resetPayload.motivo) || '';
             var msgErr = '❌ Código inválido ou expirado.';
-            if (motivo === 'codigo_expirado') msgErr = '⏰ Este código expirou. Clique em <strong>Reenviar código</strong>.';
-            else if (motivo === 'muitas_tentativas') msgErr = '🔒 Limite de tentativas atingido. Solicite um novo código.';
-            else if (motivo === 'codigo_invalido') msgErr = '❌ <strong>Código incorreto.</strong> Confira os 6 dígitos enviados ao seu e-mail.';
+            if (resReset.status === 404) {
+              msgErr = '⚠️ A função de redefinição (<code>redefinir_senha_por_codigo</code>) ainda não está instalada no banco Supabase.';
+            } else if (resReset.status === 401 || resReset.status === 403) {
+              msgErr = '⚠️ Sem permissão para chamar a função de redefinição no banco (HTTP ' + resReset.status + ').';
+            } else if (resReset.status >= 500) {
+              msgErr = '⚠️ Erro interno no servidor ao redefinir a senha (HTTP ' + resReset.status + '). Tente novamente.';
+            } else if (motivo === 'codigo_expirado') {
+              msgErr = '⏰ Este código expirou. Clique em <strong>Reenviar código</strong>.';
+            } else if (motivo === 'muitas_tentativas') {
+              msgErr = '🔒 Limite de tentativas atingido. Solicite um novo código.';
+            } else if (motivo === 'sem_solicitacao') {
+              msgErr = '📩 Nenhuma solicitação de código ativa para este e-mail. Clique em <strong>Reenviar código</strong>.';
+            } else if (motivo === 'codigo_invalido') {
+              msgErr = '❌ <strong>Código incorreto.</strong> Confira os 6 dígitos enviados ao seu e-mail.';
+            }
             exibirMsgLogin(msgEl, msgErr, 'erro');
             if (btn) { btn.disabled = false; btn.textContent = 'Redefinir Senha e Entrar'; }
             return;
           }
           window._modoRecuperacaoSenha = false;
+          pararCooldownReenvioCodigo();
+          limparCamposRecuperacaoSenha();
         } catch (errRec) {
           exibirMsgLogin(msgEl, 'Erro ao redefinir senha: ' + escapeHTML(errRec.message || 'falha de rede'), 'erro');
           if (btn) { btn.disabled = false; btn.textContent = 'Redefinir Senha e Entrar'; }
@@ -890,8 +1050,229 @@
           '</button>';
       }
       if (app.UI) app.UI.refreshIcons(actionsEl);
+      try { atualizarUISegurancaConfig(); } catch (eSeg2) {}
     }
     window.atualizarUIStatusBancoConfig = atualizarUIStatusBancoConfig;
+
+    /* ─── Segurança da Conta: Alterar Própria Senha & Reset por TI/ADM ─── */
+    var _operadoresAdminCarregados = false;
+    function atualizarUISegurancaConfig() {
+      var adminWrap = document.getElementById('cfg-admin-reset-wrap');
+      if (!adminWrap) return;
+      var ehAdmin = Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], '', true);
+      adminWrap.style.display = ehAdmin ? 'block' : 'none';
+      if (ehAdmin && !_operadoresAdminCarregados) {
+        carregarOperadoresParaResetAdmin();
+      }
+      if (app.UI) app.UI.refreshIcons(document.getElementById('cfg-card-seguranca'));
+    }
+
+    async function carregarOperadoresParaResetAdmin() {
+      var sel = document.getElementById('cfg-admin-reset-select');
+      if (!sel || !window.DBService || typeof window.DBService.select !== 'function') return;
+      if (typeof window.isEstacaoConectadaTV === 'function' && !window.isEstacaoConectadaTV()) {
+        sel.innerHTML = '<option value="">Conecte ao banco para carregar operadores</option>';
+        return;
+      }
+      try {
+        var res = await window.DBService.select(
+          'operadores_publico',
+          'ativo=eq.true&select=id,nome,email,praca,tag_perfil,possui_senha&order=nome.asc&limit=300'
+        );
+        if (res.status === 404) {
+          res = await window.DBService.select(
+            'operadores',
+            'ativo=eq.true&select=id,nome,email,praca,tag_perfil&order=nome.asc&limit=300'
+          );
+        }
+        if (!res.ok || !Array.isArray(res.data)) {
+          sel.innerHTML = '<option value="">Não foi possível carregar operadores</option>';
+          return;
+        }
+        _operadoresAdminCarregados = true;
+        var meuEmail = Session.getUserEmail().toLowerCase();
+        var opcoes = '<option value="">Selecione um operador...</option>';
+        res.data.forEach(function (op) {
+          if (!op || !op.email) return;
+          var em = String(op.email).trim();
+          var extra = (op.possui_senha === false) ? ' — sem senha' : '';
+          var lbl = (op.nome || em) + ' (' + em + ')' + (op.praca ? ' · ' + op.praca : '') + extra;
+          if (em.toLowerCase() === meuEmail) lbl += ' [Você]';
+          opcoes += '<option value="' + escapeHTML(em) + '" data-op-id="' + escapeHTML(op.id || '') + '" data-op-nome="' + escapeHTML(op.nome || em) + '">' + escapeHTML(lbl) + '</option>';
+        });
+        sel.innerHTML = opcoes;
+      } catch (e) {
+        sel.innerHTML = '<option value="">Erro ao carregar operadores</option>';
+      }
+    }
+
+    async function alterarPropriaSenhaConfig(btnEl) {
+      var msgEl = document.getElementById('cfg-senha-msg');
+      var email = Session.getUserEmail().trim().toLowerCase();
+      if (!email) {
+        exibirMsgLogin(msgEl, 'Faça login com seu <strong>e-mail corporativo</strong> para alterar sua senha.', 'erro');
+        return;
+      }
+      if (typeof window.isEstacaoConectadaTV === 'function' && !window.isEstacaoConectadaTV()) {
+        exibirMsgLogin(msgEl, 'Conecte esta estação ao banco de dados antes de alterar a senha.', 'erro');
+        return;
+      }
+      var inAtual = document.getElementById('cfg-senha-atual');
+      var inNova  = document.getElementById('cfg-senha-nova');
+      var inConf  = document.getElementById('cfg-senha-confirma');
+      var sAtual = (inAtual ? inAtual.value : '').trim();
+      var sNova  = (inNova  ? inNova.value  : '').trim();
+      var sConf  = (inConf  ? inConf.value  : '').trim();
+
+      if (!sAtual) {
+        exibirMsgLogin(msgEl, 'Digite sua <strong>senha atual</strong>.', 'erro');
+        if (inAtual) inAtual.focus();
+        return;
+      }
+      if (sNova.length < 6) {
+        exibirMsgLogin(msgEl, 'A nova senha deve ter pelo menos <strong>6 caracteres</strong>.', 'erro');
+        if (inNova) inNova.focus();
+        return;
+      }
+      if (sNova !== sConf) {
+        exibirMsgLogin(msgEl, 'A confirmação da nova senha <strong>não confere</strong>.', 'erro');
+        if (inConf) inConf.focus();
+        return;
+      }
+      if (sNova === sAtual) {
+        exibirMsgLogin(msgEl, 'A nova senha precisa ser diferente da senha atual.', 'erro');
+        return;
+      }
+
+      var btn = btnEl || document.getElementById('btn-cfg-alterar-senha');
+      var txtOrig = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Validando...'; }
+      exibirMsgLogin(msgEl, 'Validando senha atual no banco...', 'info');
+
+      try {
+        var hashAtualPbkdf2 = await hashSenhaSHA256(sAtual, email);
+        var hashAtualLegado = await hashSenhaSHA256(sAtual);
+        var hashNovoPbkdf2  = await hashSenhaSHA256(sNova, email);
+
+        var hashAntigoValido = '';
+        var resAuth = await window.DBService.rpc('autenticar_operador', { p_email: email, p_senha_hash: hashAtualPbkdf2 });
+        if (resAuth.ok && Array.isArray(resAuth.data) && resAuth.data[0] && resAuth.data[0].autenticado === true) {
+          hashAntigoValido = hashAtualPbkdf2;
+        } else if (resAuth.status !== 404) {
+          var resAuthLeg = await window.DBService.rpc('autenticar_operador', { p_email: email, p_senha_hash: hashAtualLegado });
+          if (resAuthLeg.ok && Array.isArray(resAuthLeg.data) && resAuthLeg.data[0] && resAuthLeg.data[0].autenticado === true) {
+            hashAntigoValido = hashAtualLegado;
+          }
+        } else {
+          var resOp = await window.DBService.select('operadores', 'email=ilike.' + encodeURIComponent(email) + '&select=id,senha_hash&limit=1');
+          var opRow = (resOp.ok && Array.isArray(resOp.data)) ? resOp.data[0] : null;
+          if (opRow && (opRow.senha_hash === hashAtualPbkdf2 || opRow.senha_hash === hashAtualLegado)) {
+            hashAntigoValido = opRow.senha_hash;
+          }
+        }
+
+        if (!hashAntigoValido) {
+          exibirMsgLogin(msgEl, '❌ <strong>Senha atual incorreta.</strong> Tente novamente.', 'erro');
+          if (inAtual) { inAtual.focus(); inAtual.select(); }
+          return;
+        }
+
+        if (btn) btn.textContent = 'Salvando nova senha...';
+        var resUpd = await window.DBService.rpc('atualizar_hash_legado_operador', {
+          p_email: email,
+          p_hash_antigo: hashAntigoValido,
+          p_hash_novo: hashNovoPbkdf2
+        });
+        var salvou = resUpd.ok && resUpd.data !== false;
+        if (resUpd.status === 404) {
+          var resPatch = await window.DBService.patch(
+            'operadores',
+            'email=ilike.' + encodeURIComponent(email),
+            { senha_hash: hashNovoPbkdf2, atualizado_em: new Date().toISOString() }
+          );
+          salvou = resPatch.ok;
+        }
+        if (!salvou) {
+          exibirMsgLogin(msgEl, '⚠️ Não foi possível atualizar a senha no banco. Tente novamente ou contate a TI.', 'erro');
+          return;
+        }
+
+        if (inAtual) inAtual.value = '';
+        if (inNova)  inNova.value  = '';
+        if (inConf)  inConf.value  = '';
+        exibirMsgLogin(msgEl, '✅ <strong>Senha alterada com sucesso!</strong> Use a nova senha no próximo acesso.', 'ok');
+        if (typeof window.mostrarToast === 'function') {
+          window.mostrarToast('Senha Atualizada', 'Sua senha pessoal foi alterada com sucesso.', 'success');
+        }
+      } catch (err) {
+        exibirMsgLogin(msgEl, 'Erro ao alterar senha: ' + escapeHTML((err && err.message) || 'falha de rede'), 'erro');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = txtOrig;
+          if (app.UI) app.UI.refreshIcons(btn);
+        }
+      }
+    }
+    window.alterarPropriaSenhaConfig = alterarPropriaSenhaConfig;
+
+    async function resetarSenhaOperadorAdminConfig(btnEl) {
+      if (!Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], 'resetar senha de operador')) return;
+      var sel = document.getElementById('cfg-admin-reset-select');
+      var msgEl = document.getElementById('cfg-admin-reset-msg');
+      var emailAlvo = sel ? sel.value.trim() : '';
+      if (!emailAlvo) {
+        exibirMsgLogin(msgEl, 'Selecione um operador na lista acima.', 'erro');
+        return;
+      }
+      var optSel = sel.options[sel.selectedIndex];
+      var nomeAlvo = (optSel && optSel.getAttribute('data-op-nome')) || emailAlvo;
+      var idAlvo   = (optSel && optSel.getAttribute('data-op-id')) || '';
+      if (!confirm('Resetar a senha de "' + nomeAlvo + '" (' + emailAlvo + ')?\n\nNo próximo login, o operador será direcionado para criar uma nova senha (1º acesso).')) {
+        return;
+      }
+      var btn = btnEl || document.getElementById('btn-cfg-admin-reset-senha');
+      var txtOrig = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Resetando...'; }
+      exibirMsgLogin(msgEl, 'Liberando 1º acesso para <strong>' + escapeHTML(nomeAlvo) + '</strong>...', 'info');
+      try {
+        var resRpc = await window.DBService.rpc('resetar_senha_operador_admin', {
+          p_email_admin: Session.getUserEmail(),
+          p_email_alvo: emailAlvo
+        });
+        var payload = Array.isArray(resRpc.data) ? resRpc.data[0] : resRpc.data;
+        var okReset = resRpc.ok && (payload === true || Boolean(payload && payload.ok === true));
+        if (resRpc.status === 404) {
+          var filtroPatch = idAlvo ? ('id=eq.' + encodeURIComponent(idAlvo)) : ('email=ilike.' + encodeURIComponent(emailAlvo));
+          var resPatch = await window.DBService.patch(
+            'operadores',
+            filtroPatch,
+            { senha_hash: null, atualizado_em: new Date().toISOString() }
+          );
+          okReset = resPatch.ok;
+        }
+        if (!okReset) {
+          var errDet = (payload && (payload.motivo || payload.error)) || ('HTTP ' + (resRpc.status || 0));
+          exibirMsgLogin(msgEl, '⚠️ Não foi possível resetar a senha (' + escapeHTML(errDet) + '). Instale a RPC <code>resetar_senha_operador_admin</code> no Supabase.', 'erro');
+          return;
+        }
+        _operadoresAdminCarregados = false;
+        carregarOperadoresParaResetAdmin();
+        exibirMsgLogin(msgEl, '✅ Senha de <strong>' + escapeHTML(nomeAlvo) + '</strong> resetada! O operador já pode entrar com o e-mail e criar uma nova senha.', 'ok');
+        if (typeof window.mostrarToast === 'function') {
+          window.mostrarToast('1º Acesso Liberado', nomeAlvo + ' já pode cadastrar uma nova senha no próximo login.', 'success');
+        }
+      } catch (err) {
+        exibirMsgLogin(msgEl, 'Erro ao resetar senha: ' + escapeHTML((err && err.message) || 'falha de rede'), 'erro');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = txtOrig;
+          if (app.UI) app.UI.refreshIcons(btn);
+        }
+      }
+    }
+    window.resetarSenhaOperadorAdminConfig = resetarSenhaOperadorAdminConfig;
 
     /* ─── Revalidação Silenciosa de Perfil/Status no Banco (neutraliza adulteração de localStorage) ─── */
     async function revalidarSessaoOperadorNoBanco() {

@@ -18,6 +18,91 @@
       Store.historicoSeedData = pHist;
     }
 
+    function isCodigoNCValor(val) {
+      if (!val) return false;
+      var v = String(val).trim().toUpperCase();
+      return v === 'NC' ||
+        v.indexOf('NC ') === 0 ||
+        v.indexOf('NC—') === 0 ||
+        v.indexOf('NC-') === 0 ||
+        v.indexOf('NÃO CONFORME') !== -1 ||
+        v.indexOf('NAO CONFORME') !== -1;
+    }
+
+    function analisarConformidadeRelatorio(item) {
+      if (!item || item.tipo !== 'relatorio') {
+        return { isNC: false, statusLabel: (item && item.status) || 'Conforme', verificado: false, qtdNC: 0 };
+      }
+
+      /* 1. Relatório CTRS: só é Não Conformidade se Áudio, Vídeo ou Status estiver marcado como NC (nunca por texto em Observações) */
+      var dadosCTRS = item.dadosCTRS ||
+        Markers.extract(item.descResolucao || '', 'CTRS') ||
+        Markers.extract(item.descCriacao || '', 'CTRS');
+      if (dadosCTRS && Array.isArray(dadosCTRS.transmissoes) && dadosCTRS.transmissoes.length > 0) {
+        var qtdNcCTRS = 0;
+        dadosCTRS.transmissoes.forEach(function (tx) {
+          if (!tx) return;
+          if (isCodigoNCValor(tx.audioQ) || isCodigoNCValor(tx.videoQ) || isCodigoNCValor(tx.statusTx)) {
+            qtdNcCTRS++;
+          }
+        });
+        return {
+          isNC: qtdNcCTRS > 0,
+          statusLabel: qtdNcCTRS > 0 ? 'Com Não Conformidade' : 'Conforme',
+          verificado: true,
+          qtdNC: qtdNcCTRS
+        };
+      }
+
+      if (item.htmlRelatorio && typeof item.htmlRelatorio === 'string') {
+        var htmlRaw = item.htmlRelatorio;
+        var temMarcadorNcHtml = /&#9888;\s*NC|⚠\s*NC|ATEN&Ccedil;&Atilde;O:\s*N&Atilde;O CONFORMIDADE|ATENÇÃO:\s*NÃO CONFORMIDADE/i.test(htmlRaw);
+        if (temMarcadorNcHtml) {
+          return { isNC: true, statusLabel: 'Com Não Conformidade', verificado: true, qtdNC: 1 };
+        }
+        if (/Qualidade\s+(&Aacute;|Á)udio|Qualidade\s+V(&iacute;|í)deo/i.test(htmlRaw)) {
+          return { isNC: false, statusLabel: 'Conforme', verificado: true, qtdNC: 0 };
+        }
+      }
+
+      /* 2. Relatório Ronda UDI: só é Não Conformidade se algum dos sistemas estiver como 'nc' (nunca por texto em Observações) */
+      var dadosRonda = item.detalhesRonda || Markers.extract(item.descResolucao || '', 'RONDA');
+      if (dadosRonda && typeof dadosRonda === 'object') {
+        var stSist = dadosRonda.statusSistemas;
+        var qtdNcRonda = 0;
+        if (stSist && typeof stSist === 'object' && Object.keys(stSist).length > 0) {
+          Object.keys(stSist).forEach(function (k) {
+            if (String(stSist[k] || '').toLowerCase() === 'nc') qtdNcRonda++;
+          });
+          return {
+            isNC: qtdNcRonda > 0,
+            statusLabel: qtdNcRonda > 0 ? 'Com Não Conformidade' : 'Conforme',
+            verificado: true,
+            qtdNC: qtdNcRonda
+          };
+        }
+        if (Array.isArray(dadosRonda.naoConformidades)) {
+          qtdNcRonda = dadosRonda.naoConformidades.length;
+          return {
+            isNC: qtdNcRonda > 0,
+            statusLabel: qtdNcRonda > 0 ? 'Com Não Conformidade' : 'Conforme',
+            verificado: true,
+            qtdNC: qtdNcRonda
+          };
+        }
+      }
+
+      /* 3. Fallback para relatórios sem JSON estruturado */
+      var stLow = String(item.status || '').toLowerCase();
+      var isNCFallback = stLow.indexOf('não conform') !== -1 || stLow.indexOf('nao conform') !== -1;
+      return {
+        isNC: isNCFallback,
+        statusLabel: isNCFallback ? 'Com Não Conformidade' : (item.status || 'Conforme'),
+        verificado: false,
+        qtdNC: isNCFallback ? 1 : 0
+      };
+    }
+
     function saveHistorico(list, itemAdicionado) {
       Store.historicoSeedData = list || [];
       Storage.setJSON(KEYS.HISTORICO_CACHE, Store.historicoSeedData);
@@ -119,7 +204,24 @@
           mapa[canonKey.slice(3)] = true;
           mapa['h_oc_' + canonKey.slice(3)] = true;
         }
-        lista.push(ocMatch ? mesclarOcNoItemHist(item, ocMatch) : item);
+        var itemFinal = ocMatch ? mesclarOcNoItemHist(item, ocMatch) : item;
+        if (itemFinal && itemFinal.tipo === 'relatorio') {
+          var confRelItem = analisarConformidadeRelatorio(itemFinal);
+          if (confRelItem.verificado) {
+            var novoStatusRel = confRelItem.statusLabel;
+            var novaDescCri = itemFinal.descCriacao;
+            if (!confRelItem.isNC && typeof novaDescCri === 'string' && /\d+\s+falha\(s\)\s+identificada\(s\)\.?/i.test(novaDescCri)) {
+              novaDescCri = novaDescCri.replace(/\d+\s+falha\(s\)\s+identificada\(s\)\.?/i, 'Todas as transmissões em conformidade.');
+            }
+            if (itemFinal.status !== novoStatusRel || novaDescCri !== itemFinal.descCriacao) {
+              itemFinal = Object.assign({}, itemFinal, {
+                status: novoStatusRel,
+                descCriacao: novaDescCri
+              });
+            }
+          }
+        }
+        lista.push(itemFinal);
       });
 
       (Store.ocorrencias || []).forEach(function (oc) {
@@ -229,11 +331,11 @@
         return { bg: '#FFFFFF', border: 'var(--border-lt)', left: 'var(--border)', hover: 'var(--blue)', tituloColor: 'var(--txt)', tagCls: 'tag-blue-soft', statusLabel: 'Registro', statusIcon: 'file-text' };
       }
       if (item.tipo === 'relatorio') {
-        var isNC = item.status && String(item.status).toLowerCase().indexOf('não conform') !== -1;
+        var confRel = analisarConformidadeRelatorio(item);
         return {
           bg: '#F0F7FF', border: '#BFDBFE', left: '#0071E3', hover: '#0071E3',
-          tituloColor: '#1E3A8A', tagCls: isNC ? 'tag-y' : 'tag-g',
-          statusLabel: item.status || 'Conforme', statusIcon: isNC ? 'alert-triangle' : 'check-circle-2'
+          tituloColor: '#1E3A8A', tagCls: confRel.isNC ? 'tag-y' : 'tag-g',
+          statusLabel: confRel.statusLabel, statusIcon: confRel.isNC ? 'alert-triangle' : 'check-circle-2'
         };
       }
       if (item.tipo === 'recebimento') {

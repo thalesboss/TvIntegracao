@@ -415,13 +415,14 @@
           var spNum = parseFloat(d.satSpDb);
           if (!isNaN(spNum)) satSpVals.push(spNum);
         }
-        if (d.naoConformidades && Array.isArray(d.naoConformidades)) {
+        var temNcNesteRel = Array.isArray(d.naoConformidades) && d.naoConformidades.length > 0;
+        if (temNcNesteRel) {
           d.naoConformidades.forEach(function (nc) {
             naoConformidades.push('DATA: ' + (dataR || 'Recente') + ' - ' + nc);
           });
-        }
-        if (d.obs) {
-          naoConformidades.push('DATA: ' + (dataR || 'Recente') + ' - Obs: ' + d.obs);
+          if (d.obs) {
+            naoConformidades.push('DATA: ' + (dataR || 'Recente') + ' - Obs: ' + d.obs);
+          }
         }
       });
       var statusMap = {};

@@ -825,16 +825,19 @@
   }
   function gerarHTMLPreviewCTRSDados(dadosOuItem) {
     if (!dadosOuItem) return '';
+    var d = dadosOuItem.dadosCTRS ||
+            Markers.extract(dadosOuItem.descResolucao || '', 'CTRS') ||
+            Markers.extract(dadosOuItem.descCriacao || '', 'CTRS') ||
+            Markers.extract(dadosOuItem.desc || '', 'CTRS');
+    if (d && Array.isArray(d.transmissoes) && d.transmissoes.length > 0) {
+      return montarTabelaHTMLRelatorioCTRS(d);
+    }
     if (dadosOuItem.htmlRelatorio && typeof dadosOuItem.htmlRelatorio === 'string') {
       var normalizedHtml = dadosOuItem.htmlRelatorio
         .replace(/<strong>Falhas ocorridas:<\/strong>/g, '<strong>Observa&ccedil;&otilde;es:</strong>')
         .replace(/Sem ocorr&ecirc;ncias\./g, 'Sem observa&ccedil;&otilde;es.');
       return Security.sanitizeReportHTML(normalizedHtml);
     }
-    var d = dadosOuItem.dadosCTRS ||
-            Markers.extract(dadosOuItem.descResolucao || '', 'CTRS') ||
-            Markers.extract(dadosOuItem.descCriacao || '', 'CTRS') ||
-            Markers.extract(dadosOuItem.desc || '', 'CTRS');
     if (!d) {
       var tit = dadosOuItem.titulo || '';
       var tipoExtraido = 'INTEGRAÇÃO NOTÍCIA';

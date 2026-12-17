@@ -451,73 +451,214 @@
       var idsLixeira = Array.isArray(Store.lixeiraData)
         ? Store.lixeiraData.map(function (i) { return i && i.id; }).filter(Boolean)
         : [];
-      var minTj = {};
-      var minEq = {};
+      var migradosKey = isUdi ? 'tv_ctrs_nc_migrados_v1_udi' : 'tv_ctrs_nc_migrados_v1_jf';
+      var migradosMap = Storage.getJSON(migradosKey, {}) || {};
+      if (!migradosMap || typeof migradosMap !== 'object') migradosMap = {};
+      var novosMigradosIds = [];
+
+      var reaisTj = {};
+      var reaisEq = {};
+      var falsoNcTj = {};
+      var falsoNcEq = {};
+      var qtdRelatoriosCTRS = 0;
+
+      function normChaveJornal(raw) {
+        var tipoUp = String(raw || 'INTEGRAÇÃO NOTÍCIA').trim().toUpperCase();
+        if (tipoUp.indexOf('NOTÍCIA') !== -1 || tipoUp.indexOf('NOTICIA') !== -1 || tipoUp === 'IN') return 'INTEGRAÇÃO NOTÍCIA';
+        if (tipoUp === 'MG1') return 'MG1';
+        if (tipoUp === 'MG2') return 'MG2';
+        if (tipoUp.indexOf('GIRO') !== -1) return 'GIRO MG2';
+        return tipoUp;
+      }
+
+      function addMetricBucket(map, key, campo, qtd) {
+        if (!key) return;
+        var k = String(key).trim().toUpperCase();
+        if (!k) return;
+        if (!map[k]) map[k] = { conf: 0, nc: 0, canc: 0 };
+        map[k][campo] = (map[k][campo] || 0) + (qtd || 1);
+      }
+
+      /* 1. Soma todas as transmissões reais dos relatórios CTRS (ignorando texto em Observações) */
       Store.historicoSeedData.forEach(function (h) {
         if (!h || h.tipo !== 'relatorio' || h.status === 'lixeira' || idsLixeira.indexOf(h.id) !== -1) return;
         var hPraca = h.praca || h.local || 'Juiz de Fora';
         if ((hPraca.indexOf('Uber') !== -1) !== isUdi) return;
         var d = h.dadosCTRS || Markers.extract(h.descResolucao || '', 'CTRS');
         if (!d) return;
-        var listaM = Array.isArray(d.metricasContabilizadas) ? d.metricasContabilizadas.slice() : [];
-        if (listaM.length === 0 && Array.isArray(d.transmissoes)) {
-          var tipoUp = (d.chaveJornal || d.tipo || 'INTEGRAÇÃO NOTÍCIA').toUpperCase();
-          var cj = 'INTEGRAÇÃO NOTÍCIA';
-          if (tipoUp.indexOf('NOTÍCIA') !== -1 || tipoUp.indexOf('NOTICIA') !== -1 || tipoUp === 'IN') cj = 'INTEGRAÇÃO NOTÍCIA';
-          else if (tipoUp === 'MG1') cj = 'MG1';
-          else if (tipoUp === 'MG2') cj = 'MG2';
-          else if (tipoUp.indexOf('GIRO') !== -1) cj = 'GIRO MG2';
-          else cj = tipoUp;
+        qtdRelatoriosCTRS++;
+
+        var cj = normChaveJornal(d.chaveJornal || d.tipo);
+        var listaM = [];
+        var realNcNesteRel = 0;
+        var realNcPorEqNesteRel = {};
+
+        if (Array.isArray(d.transmissoes) && d.transmissoes.length > 0) {
           d.transmissoes.forEach(function (tx) {
             if (!tx) return;
-            var temNC = (tx.audioQ === 'NC' || tx.videoQ === 'NC' || tx.statusTx === 'NC');
-            var temCanc = !temNC && (tx.statusTx === 'NA' || tx.statusTx === 'CA' || tx.audioQ === 'NA' || tx.videoQ === 'NA');
+            var aUp = String(tx.audioQ || '').trim().toUpperCase();
+            var vUp = String(tx.videoQ || '').trim().toUpperCase();
+            var sUp = String(tx.statusTx || '').trim().toUpperCase();
+            var temNC = (aUp === 'NC' || aUp.indexOf('NC ') === 0 || aUp.indexOf('NC—') === 0 || aUp.indexOf('NC-') === 0 || aUp.indexOf('NÃO CONFORME') !== -1 || aUp.indexOf('NAO CONFORME') !== -1 ||
+                         vUp === 'NC' || vUp.indexOf('NC ') === 0 || vUp.indexOf('NC—') === 0 || vUp.indexOf('NC-') === 0 || vUp.indexOf('NÃO CONFORME') !== -1 || vUp.indexOf('NAO CONFORME') !== -1 ||
+                         sUp === 'NC' || sUp.indexOf('NC ') === 0 || sUp.indexOf('NC—') === 0 || sUp.indexOf('NC-') === 0 || sUp.indexOf('NÃO CONFORME') !== -1 || sUp.indexOf('NAO CONFORME') !== -1);
+            var temCanc = !temNC && (sUp === 'NA' || sUp === 'CA' || sUp.indexOf('CA ') === 0 || sUp.indexOf('CA-') === 0 || aUp === 'NA' || aUp === 'CA' || vUp === 'NA' || vUp === 'CA');
+            var stTx = temNC ? 'nc' : (temCanc ? 'canc' : 'conf');
+            if (temNC) {
+              realNcNesteRel++;
+              if (tx.infra) {
+                var eqNorm = String(tx.infra).trim().toUpperCase();
+                realNcPorEqNesteRel[eqNorm] = (realNcPorEqNesteRel[eqNorm] || 0) + 1;
+              }
+            }
             listaM.push({
               telejornal: cj,
               equipamento: tx.infra || '',
-              status: temNC ? 'nc' : (temCanc ? 'canc' : 'conf')
+              status: stTx
             });
           });
-        }
-        listaM.forEach(function (mItem) {
-          var st = (mItem.status === 'nc') ? 'nc' : ((mItem.status === 'canc') ? 'canc' : 'conf');
-          if (mItem.telejornal) {
-            var tjKey = String(mItem.telejornal).trim().toUpperCase();
-            if (!minTj[tjKey]) minTj[tjKey] = { conf: 0, nc: 0, canc: 0 };
-            minTj[tjKey][st] += 1;
-          }
-          if (mItem.equipamento) {
-            var eqKey = String(mItem.equipamento).trim().toUpperCase();
-            if (!minEq[eqKey]) minEq[eqKey] = { conf: 0, nc: 0, canc: 0 };
-            minEq[eqKey][st] += 1;
-          }
-        });
-      });
-      var alterou = false;
-      if (metrics.telejornal) {
-        Object.keys(minTj).forEach(function (tjKey) {
-          if (metrics.telejornal[tjKey]) {
-            ['conf', 'nc', 'canc'].forEach(function (campo) {
-              if ((metrics.telejornal[tjKey][campo] || 0) < minTj[tjKey][campo]) {
-                metrics.telejornal[tjKey][campo] = minTj[tjKey][campo];
-                alterou = true;
+
+          /* Identifica falsos NCs antigos (quando apenas Observações tinha texto) para migração segura caso o histórico esteja truncado */
+          if (h.id && !migradosMap[h.id]) {
+            var antigoNcTj = 0;
+            var antigoNcPorEq = {};
+            if (Array.isArray(d.metricasContabilizadas) && d.metricasContabilizadas.length > 0) {
+              d.metricasContabilizadas.forEach(function (oldM) {
+                if (oldM && oldM.status === 'nc') {
+                  antigoNcTj++;
+                  if (oldM.equipamento) {
+                    var eqOld = String(oldM.equipamento).trim().toUpperCase();
+                    antigoNcPorEq[eqOld] = (antigoNcPorEq[eqOld] || 0) + 1;
+                  }
+                }
+              });
+            } else {
+              var stRelLow = String(h.status || '').toLowerCase();
+              var statusEraNC = stRelLow.indexOf('não conform') !== -1 || stRelLow.indexOf('nao conform') !== -1;
+              if (statusEraNC && realNcNesteRel === 0) {
+                var txsComObs = d.transmissoes.filter(function (tx) { return tx && tx.falhas && String(tx.falhas).trim(); });
+                antigoNcTj = Math.max(1, txsComObs.length);
+                txsComObs.forEach(function (tx) {
+                  if (tx.infra) {
+                    var eqObs = String(tx.infra).trim().toUpperCase();
+                    antigoNcPorEq[eqObs] = (antigoNcPorEq[eqObs] || 0) + 1;
+                  }
+                });
+              }
+            }
+            var diffTj = Math.max(0, antigoNcTj - realNcNesteRel);
+            if (diffTj > 0) {
+              falsoNcTj[cj] = (falsoNcTj[cj] || 0) + diffTj;
+              novosMigradosIds.push(h.id);
+            }
+            Object.keys(antigoNcPorEq).forEach(function (eqK) {
+              var diffEq = Math.max(0, (antigoNcPorEq[eqK] || 0) - (realNcPorEqNesteRel[eqK] || 0));
+              if (diffEq > 0) {
+                falsoNcEq[eqK] = (falsoNcEq[eqK] || 0) + diffEq;
+                if (novosMigradosIds.indexOf(h.id) === -1) novosMigradosIds.push(h.id);
               }
             });
           }
+        } else if (Array.isArray(d.metricasContabilizadas)) {
+          listaM = d.metricasContabilizadas.slice();
+        }
+
+        listaM.forEach(function (mItem) {
+          var st = (mItem.status === 'nc') ? 'nc' : ((mItem.status === 'canc') ? 'canc' : 'conf');
+          if (mItem.telejornal) addMetricBucket(reaisTj, normChaveJornal(mItem.telejornal), st, 1);
+          if (mItem.equipamento) addMetricBucket(reaisEq, mItem.equipamento, st, 1);
+        });
+      });
+
+      /* 2. Preserva ocorrências manuais criadas diretamente no Dashboard Transmissões (id oc_dash_*) */
+      (Store.ocorrencias || []).forEach(function (oc) {
+        if (!oc || !oc.id || String(oc.id).indexOf('oc_dash_') !== 0) return;
+        if (oc.status === 'lixeira' || idsLixeira.indexOf(oc.id) !== -1) return;
+        var ocPraca = oc.praca || oc.local || 'Juiz de Fora';
+        if ((ocPraca.indexOf('Uber') !== -1) !== isUdi) return;
+        var alvo = (Array.isArray(oc.tags) && oc.tags[1]) ? String(oc.tags[1]).trim() : '';
+        if (!alvo && oc.titulo) {
+          var mTit = String(oc.titulo).match(/^Falha em\s+(.+?)\s*\(/i);
+          if (mTit && mTit[1]) alvo = mTit[1].trim();
+        }
+        if (!alvo) return;
+        var campoOc = (oc.titulo && String(oc.titulo).toLowerCase().indexOf('cancelado') !== -1) ? 'canc' : 'nc';
+        var isPainelTj = oc.cat && String(oc.cat).toLowerCase().indexOf('telejornal') !== -1;
+        if (isPainelTj) {
+          addMetricBucket(reaisTj, normChaveJornal(alvo), campoOc, 1);
+        } else {
+          addMetricBucket(reaisEq, alvo, campoOc, 1);
+        }
+      });
+
+      /* 3. Reconcilia preservando o total de transmissões (nunca exclui nem zera dados reais) */
+      var historicoCompletoSincronizado = (Store._historicoSyncConcluido === true && !Store._historicoSyncTruncado && qtdRelatoriosCTRS > 0);
+      var alterou = false;
+
+      function reconciliarGrupo(grupoAtual, reaisMap, falsoNcMap, criarSeAusente) {
+        if (!grupoAtual) return;
+        var upperToOrig = {};
+        Object.keys(grupoAtual).forEach(function (origK) {
+          upperToOrig[String(origK).trim().toUpperCase()] = origK;
+        });
+
+        var todasChavesUp = {};
+        Object.keys(reaisMap).forEach(function (k) { todasChavesUp[k] = true; });
+        Object.keys(falsoNcMap).forEach(function (k) { todasChavesUp[k] = true; });
+
+        Object.keys(todasChavesUp).forEach(function (kUp) {
+          var real = reaisMap[kUp] || { conf: 0, nc: 0, canc: 0 };
+          var totalReal = (real.conf || 0) + (real.nc || 0) + (real.canc || 0);
+          var origKey = upperToOrig[kUp];
+          if (!origKey) {
+            if (!criarSeAusente) return;
+            origKey = kUp;
+            grupoAtual[origKey] = { conf: 0, nc: 0, canc: 0 };
+            upperToOrig[kUp] = origKey;
+            alterou = true;
+          }
+          var atual = grupoAtual[origKey];
+          var curConf = Number(atual.conf || 0);
+          var curNc   = Number(atual.nc || 0);
+          var curCanc = Number(atual.canc || 0);
+          var totalAtual = curConf + curNc + curCanc;
+
+          var novoConf = curConf;
+          var novoNc   = curNc;
+          var novoCanc = Math.max(curCanc, real.canc || 0);
+
+          if (historicoCompletoSincronizado && totalReal > 0) {
+            /* Histórico completo em memória: nc reflete exatamente os NCs reais e excesso antigo vira Conforme, mantendo o total */
+            novoNc = real.nc || 0;
+            var totalPreservado = Math.max(totalAtual, totalReal);
+            novoConf = Math.max(real.conf || 0, totalPreservado - novoNc - novoCanc);
+          } else {
+            /* Histórico parcial ou ainda carregando: garante pisos reais e converte apenas os falsos NCs identificados */
+            novoConf = Math.max(curConf, real.conf || 0);
+            novoNc   = Math.max(curNc, real.nc || 0);
+            var qtdFalso = falsoNcMap[kUp] || 0;
+            if (qtdFalso > 0 && novoNc > (real.nc || 0)) {
+              var transferir = Math.min(novoNc - (real.nc || 0), qtdFalso);
+              novoNc -= transferir;
+              novoConf += transferir;
+            }
+          }
+
+          if (atual.conf !== novoConf || atual.nc !== novoNc || atual.canc !== novoCanc) {
+            atual.conf = novoConf;
+            atual.nc   = novoNc;
+            atual.canc = novoCanc;
+            alterou = true;
+          }
         });
       }
-      if (metrics.equipamento) {
-        Object.keys(minEq).forEach(function (eqKey) {
-          if (!metrics.equipamento[eqKey]) {
-            metrics.equipamento[eqKey] = { conf: 0, nc: 0, canc: 0 };
-          }
-          ['conf', 'nc', 'canc'].forEach(function (campo) {
-            if ((metrics.equipamento[eqKey][campo] || 0) < minEq[eqKey][campo]) {
-              metrics.equipamento[eqKey][campo] = minEq[eqKey][campo];
-              alterou = true;
-            }
-          });
-        });
+
+      reconciliarGrupo(metrics.telejornal, reaisTj, falsoNcTj, false);
+      reconciliarGrupo(metrics.equipamento, reaisEq, falsoNcEq, true);
+
+      if (novosMigradosIds.length > 0 && alterou) {
+        novosMigradosIds.forEach(function (idMig) { migradosMap[idMig] = true; });
+        Storage.setJSON(migradosKey, migradosMap);
       }
       if (alterou) {
         salvarDashboardMetricsStore();
@@ -634,5 +775,9 @@
       if (barCancEq) barCancEq.style.height = eqTotal > 0 ? Math.max(eqPctCanc * 0.85, 4) + '%' : '4px';
     }
     window.renderResumoTransmissoesGerais = renderResumoTransmissoesGerais;
+
+    if (app.EventBus && typeof app.EventBus.on === 'function') {
+      app.EventBus.on('historico:synced', reconciliarMetricasComHistoricoCTRS);
+    }
   });
 })(window, document, window.TVApp);

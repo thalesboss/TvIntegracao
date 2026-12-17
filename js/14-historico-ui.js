@@ -105,9 +105,9 @@
       var tagMeu = eMeu ? '<span class="tag tag-ind">Seu Registro / Resolução</span>' : '';
       var tagTipo = getTagTipoBadge(item);
       if (item.tipo === 'relatorio') {
-        if (item.status) {
-          var isNCRel = String(item.status).toLowerCase().indexOf('não conform') !== -1;
-          tagTipo += ' <span class="tag ' + (isNCRel ? 'tag-y' : 'tag-g') + '" style="font-weight:600;display:inline-flex;align-items:center;gap:3px;"><i data-lucide="' + (isNCRel ? 'alert-triangle' : 'check-circle-2') + '" style="width:11px;height:11px;stroke-width:2.2;"></i>' + escapeHTML(item.status) + '</span>';
+        var stRelCard = obterEstiloSemanticoHistoricoItem(item);
+        if (stRelCard && stRelCard.statusLabel) {
+          tagTipo += ' <span class="tag ' + stRelCard.tagCls + '" style="font-weight:600;display:inline-flex;align-items:center;gap:3px;"><i data-lucide="' + stRelCard.statusIcon + '" style="width:11px;height:11px;stroke-width:2.2;"></i>' + escapeHTML(stRelCard.statusLabel) + '</span>';
         }
       } else if (item.tipo === 'ocorrencia') {
         if (isReaberta) {
@@ -448,7 +448,9 @@
     } else {
       html += relacionados.slice(0, 6).map(function(rel) {
         var stRel = obterEstiloSemanticoHistoricoItem(rel);
-        var statusTexto = rel.status || (rel.resolucao && rel.resolucao.statusRes) || stRel.statusLabel;
+        var statusTexto = (rel.tipo === 'relatorio')
+          ? stRel.statusLabel
+          : (rel.status || (rel.resolucao && rel.resolucao.statusRes) || stRel.statusLabel);
         var dataFmt = (rel.dataResolucao || rel.dataCriacao || '').substring(0, 10);
         var respFmt = rel.resolvidoPor || rel.criadoPor || 'Sistema';
         var tipoMiniBadge = rel.tipo === 'relatorio'
@@ -954,13 +956,15 @@
       ? ''
       : (item.dataResolucao || (item.resolucao && item.resolucao.data ? formatDataHoraLocal(item.resolucao.data) : '') || (ocFound && ocFound.resolucao && ocFound.resolucao.data ? formatDataHoraLocal(ocFound.resolucao.data) : '') || '');
     var dataRes = dataResRaw ? formatarDataHoraBR(dataResRaw) : '';
-    var statusFinal = item.status || (item.resolucao && item.resolucao.statusRes) || (ocFound && ocFound.resolucao && ocFound.resolucao.statusRes) || 'Concluído';
+    var stDet = obterEstiloSemanticoHistoricoItem(item);
+    var statusFinal = (item.tipo === 'relatorio')
+      ? stDet.statusLabel
+      : (item.status || (item.resolucao && item.resolucao.statusRes) || (ocFound && ocFound.resolucao && ocFound.resolucao.statusRes) || 'Concluído');
     var modalTitle = document.getElementById('hist-det-title');
     var modalTags  = document.getElementById('hist-det-tags');
     var modalBody  = document.getElementById('hist-det-body');
     if (modalTitle) modalTitle.textContent = item.titulo;
     if (modalTags) {
-      var stDet = obterEstiloSemanticoHistoricoItem(item);
       var tagMeu = isItemDoUsuario(item) ? '<span class="tag tag-ind">Seu Registro / Resolução</span>' : '';
       var prioBadgeTop = '';
       var prioValTop = (ocFound && ocFound.prio) || item.prio || '';

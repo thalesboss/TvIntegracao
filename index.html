@@ -7,7 +7,7 @@
   <title>TV Integração</title>
   <link rel="icon" type="image/png" href="assets/icons/favicon.png?v=7.9"/>
   <link rel="shortcut icon" href="assets/icons/favicon.ico?v=7.9"/>
-  <link rel="stylesheet" href="style.css?v=24.5"/>
+  <link rel="stylesheet" href="style.css?v=24.8"/>
   <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -63,11 +63,17 @@
           </div>
           <div class="frow">
             <label for="ident-senha-nova" style="font-size:12px;font-weight:600;color:var(--txt);">Nova Senha * <span style="font-weight:400;color:var(--muted);">(mín. 6 caracteres)</span></label>
-            <input type="password" id="ident-senha-nova" placeholder="Crie sua senha (mín. 6 caracteres)..." style="width:100%;font-size:13px;padding:8px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+            <div style="position:relative;display:flex;align-items:center;">
+              <input type="password" id="ident-senha-nova" placeholder="Crie sua senha (mín. 6 caracteres)..." autocomplete="new-password" style="width:100%;font-size:13px;padding:8px 36px 8px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+              <button type="button" onclick="toggleVisibilidadeSenha('ident-senha-nova', this)" aria-label="Mostrar ou ocultar senha" style="position:absolute;right:8px;background:none;border:none;padding:4px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
+            </div>
           </div>
           <div class="frow">
             <label for="ident-senha-confirma" style="font-size:12px;font-weight:600;color:var(--txt);">Confirmar Senha *</label>
-            <input type="password" id="ident-senha-confirma" placeholder="Repita sua senha..." style="width:100%;font-size:13px;padding:8px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+            <div style="position:relative;display:flex;align-items:center;">
+              <input type="password" id="ident-senha-confirma" placeholder="Repita sua senha..." autocomplete="new-password" style="width:100%;font-size:13px;padding:8px 36px 8px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+              <button type="button" onclick="toggleVisibilidadeSenha('ident-senha-confirma', this)" aria-label="Mostrar ou ocultar senha" style="position:absolute;right:8px;background:none;border:none;padding:4px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
+            </div>
           </div>
         </div>
         <div id="ident-box-digitar-senha" style="display:none;flex-direction:column;gap:8px;">
@@ -76,9 +82,13 @@
               <span>Sua Senha Pessoal *</span>
               <button type="button" onclick="resetarFluxoEmailIdentificacao()" style="background:none;border:none;padding:0;font:inherit;font-size:11px;color:var(--blue);cursor:pointer;">Trocar e-mail</button>
             </label>
-            <input type="password" id="ident-senha-atual" placeholder="Digite sua senha..." style="width:100%;font-size:13px;padding:9px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
-            <div style="display:flex;justify-content:flex-end;margin-top:5px;">
-              <button type="button" onclick="solicitarRecuperacaoSenha()" style="background:none;border:none;padding:0;font:inherit;font-size:11.5px;color:var(--blue);font-weight:600;cursor:pointer;">Esqueci minha senha</button>
+            <div style="position:relative;display:flex;align-items:center;">
+              <input type="password" id="ident-senha-atual" placeholder="Digite sua senha..." autocomplete="current-password" style="width:100%;font-size:13px;padding:9px 36px 9px 12px;border:1px solid var(--border);border-radius:var(--r-md);background:var(--surface);" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+              <button type="button" onclick="toggleVisibilidadeSenha('ident-senha-atual', this)" aria-label="Mostrar ou ocultar senha" style="position:absolute;right:8px;background:none;border:none;padding:4px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap;">
+              <button type="button" onclick="abrirTelaCodigoRecuperacaoExistente()" style="background:none;border:none;padding:0;font:inherit;font-size:11px;color:var(--muted);font-weight:600;cursor:pointer;">Já tenho um código</button>
+              <button type="button" id="btn-esqueci-senha-link" onclick="solicitarRecuperacaoSenha()" style="background:none;border:none;padding:0;font:inherit;font-size:11.5px;color:var(--blue);font-weight:600;cursor:pointer;">Esqueci minha senha</button>
             </div>
           </div>
         </div>
@@ -91,20 +101,27 @@
             Digite o código de 6 dígitos enviado para o seu e-mail corporativo e escolha uma nova senha.
           </p>
           <div class="frow">
-            <label for="ident-rec-codigo" style="font-size:12px;font-weight:600;color:var(--txt);display:flex;justify-content:space-between;">
+            <label for="ident-rec-codigo" style="font-size:12px;font-weight:600;color:var(--txt);display:flex;justify-content:space-between;align-items:center;">
               <span>Código de Verificação *</span>
-              <button type="button" id="btn-reenviar-codigo-rec" onclick="solicitarRecuperacaoSenha()" style="background:none;border:none;padding:0;font:inherit;font-size:11px;color:var(--blue);cursor:pointer;">Reenviar código</button>
+              <button type="button" id="btn-reenviar-codigo-rec" onclick="solicitarRecuperacaoSenha()" style="background:none;border:none;padding:0;font:inherit;font-size:11px;color:var(--blue);font-weight:600;cursor:pointer;">Reenviar código</button>
             </label>
-            <input type="text" id="ident-rec-codigo" maxlength="6" inputmode="numeric" placeholder="000000" style="width:100%;font-size:14px;font-weight:700;letter-spacing:3px;text-align:center;padding:8px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+            <input type="text" id="ident-rec-codigo" maxlength="6" inputmode="numeric" autocomplete="one-time-code" placeholder="000000" style="width:100%;font-size:15px;font-weight:700;letter-spacing:4px;text-align:center;padding:8px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;" oninput="this.value=this.value.replace(/\D/g,'').slice(0,6);" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
           </div>
           <div class="frow">
             <label for="ident-rec-nova-senha" style="font-size:12px;font-weight:600;color:var(--txt);">Nova Senha * <span style="font-weight:400;color:var(--muted);">(mín. 6 caracteres)</span></label>
-            <input type="password" id="ident-rec-nova-senha" placeholder="Crie sua nova senha..." style="width:100%;font-size:13px;padding:8px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+            <div style="position:relative;display:flex;align-items:center;">
+              <input type="password" id="ident-rec-nova-senha" placeholder="Crie sua nova senha..." autocomplete="new-password" style="width:100%;font-size:13px;padding:8px 36px 8px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;" oninput="atualizarFeedbackSenhaRecuperacao()" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+              <button type="button" onclick="toggleVisibilidadeSenha('ident-rec-nova-senha', this)" aria-label="Mostrar ou ocultar senha" style="position:absolute;right:8px;background:none;border:none;padding:4px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
+            </div>
           </div>
           <div class="frow">
             <label for="ident-rec-confirma-senha" style="font-size:12px;font-weight:600;color:var(--txt);">Confirmar Nova Senha *</label>
-            <input type="password" id="ident-rec-confirma-senha" placeholder="Repita a nova senha..." style="width:100%;font-size:13px;padding:8px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+            <div style="position:relative;display:flex;align-items:center;">
+              <input type="password" id="ident-rec-confirma-senha" placeholder="Repita a nova senha..." autocomplete="new-password" style="width:100%;font-size:13px;padding:8px 36px 8px 11px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;" oninput="atualizarFeedbackSenhaRecuperacao()" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+              <button type="button" onclick="toggleVisibilidadeSenha('ident-rec-confirma-senha', this)" aria-label="Mostrar ou ocultar senha" style="position:absolute;right:8px;background:none;border:none;padding:4px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
+            </div>
           </div>
+          <div id="ident-rec-senha-hint" style="display:none;font-size:11px;font-weight:600;line-height:1.35;"></div>
         </div>
       </div>
       <div id="ident-chave-msg" style="font-size:12px;margin-top:2px;display:none;line-height:1.4;padding:8px 10px;border-radius:8px;"></div>
@@ -3309,6 +3326,60 @@
           </div>
         </div>
       </div>
+      <div class="form-card" id="cfg-card-seguranca">
+        <h3><div class="fcard-ico fci-b" style="display:flex;align-items:center;justify-content:center;"><i data-lucide="key-round" style="width:13px;height:13px;stroke-width:2;"></i></div> Segurança &amp; Senha</h3>
+        <div class="fg3" style="margin-bottom:10px;">
+          <div class="frow">
+            <label for="cfg-senha-atual">Senha Atual</label>
+            <div style="position:relative;display:flex;align-items:center;">
+              <input id="cfg-senha-atual" type="password" autocomplete="current-password" placeholder="Digite sua senha atual..." style="width:100%;padding-right:34px;"/>
+              <button type="button" onclick="toggleVisibilidadeSenha('cfg-senha-atual', this)" aria-label="Mostrar ou ocultar senha" style="position:absolute;right:7px;background:none;border:none;padding:4px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;"><i data-lucide="eye" style="width:14px;height:14px;"></i></button>
+            </div>
+          </div>
+          <div class="frow">
+            <label for="cfg-senha-nova">Nova Senha <span style="font-weight:400;color:var(--muted);">(mín. 6)</span></label>
+            <div style="position:relative;display:flex;align-items:center;">
+              <input id="cfg-senha-nova" type="password" autocomplete="new-password" placeholder="Nova senha..." style="width:100%;padding-right:34px;"/>
+              <button type="button" onclick="toggleVisibilidadeSenha('cfg-senha-nova', this)" aria-label="Mostrar ou ocultar senha" style="position:absolute;right:7px;background:none;border:none;padding:4px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;"><i data-lucide="eye" style="width:14px;height:14px;"></i></button>
+            </div>
+          </div>
+          <div class="frow">
+            <label for="cfg-senha-confirma">Confirmar Nova Senha</label>
+            <div style="position:relative;display:flex;align-items:center;">
+              <input id="cfg-senha-confirma" type="password" autocomplete="new-password" placeholder="Repita a nova senha..." style="width:100%;padding-right:34px;"/>
+              <button type="button" onclick="toggleVisibilidadeSenha('cfg-senha-confirma', this)" aria-label="Mostrar ou ocultar senha" style="position:absolute;right:7px;background:none;border:none;padding:4px;cursor:pointer;color:var(--muted);display:inline-flex;align-items:center;"><i data-lucide="eye" style="width:14px;height:14px;"></i></button>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div id="cfg-senha-msg" style="display:none;font-size:12px;padding:6px 10px;border-radius:8px;flex:1;min-width:220px;"></div>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-cfg-alterar-senha" onclick="alterarPropriaSenhaConfig(this)" style="margin-left:auto;display:inline-flex;align-items:center;gap:6px;">
+            <i data-lucide="shield-check" style="width:13px;height:13px;"></i>
+            <span>Alterar Minha Senha</span>
+          </button>
+        </div>
+        <div id="cfg-admin-reset-wrap" style="display:none;margin-top:16px;padding-top:14px;border-top:1px dashed var(--border);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <div>
+              <div style="font-size:12.5px;font-weight:700;color:var(--txt);display:flex;align-items:center;gap:6px;">
+                <i data-lucide="user-cog" style="width:14px;height:14px;color:#D97706;"></i>
+                <span>Reset de Senha de Operador (TI/ADM · Plano B de Plantão)</span>
+              </div>
+              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Volta o operador selecionado para 1º acesso caso esteja sem acesso ao e-mail corporativo.</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <select id="cfg-admin-reset-select" style="flex:1;min-width:240px;height:36px;padding:0 10px;border:1px solid var(--border);border-radius:var(--r-md);background:#fff;font-size:12.5px;">
+              <option value="">Carregando operadores...</option>
+            </select>
+            <button type="button" class="btn btn-ghost btn-sm" id="btn-cfg-admin-reset-senha" onclick="resetarSenhaOperadorAdminConfig(this)" style="border-color:#FCD34D;background:#FFFBEB;color:#B45309;font-weight:700;display:inline-flex;align-items:center;gap:6px;">
+              <i data-lucide="rotate-ccw" style="width:13px;height:13px;"></i>
+              <span>Liberar 1º Acesso</span>
+            </button>
+          </div>
+          <div id="cfg-admin-reset-msg" style="display:none;margin-top:8px;font-size:12px;padding:7px 10px;border-radius:8px;"></div>
+        </div>
+      </div>
       <div class="form-card">
         <h3><div class="fcard-ico fci-y" style="display:flex;align-items:center;justify-content:center;"><i data-lucide="bell" style="width:13px;height:13px;stroke-width:2;"></i></div> Notificações</h3>
         <div class="cfg-toggle-row">
@@ -3514,6 +3585,6 @@
   </main>
 </div>
 <script src="config.js" onerror="window.ENV_CONFIG=window.ENV_CONFIG||{};"></script>
-<script src="script.js?v=24.5"></script>
+<script src="script.js?v=24.8"></script>
 </body>
 </html>

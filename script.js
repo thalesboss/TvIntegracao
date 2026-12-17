@@ -1633,8 +1633,10 @@
               }
             });
             Store.historicoSeedData = remoteFiltered;
+            Store._historicoSyncConcluido = true;
+            Store._historicoSyncTruncado = (res.data.length >= 500);
             Storage.setJSON(KEYS.HISTORICO_CACHE, Storage.stripHeavyMediaForCache(Store.historicoSeedData));
-            EventBus.emit('historico:synced', { list: Store.historicoSeedData });
+            EventBus.emit('historico:synced', { list: Store.historicoSeedData, truncado: Store._historicoSyncTruncado });
             app.requestRender(true);
           })
           .catch(function (err) {
@@ -2187,6 +2189,91 @@
       Store.historicoSeedData = pHist;
     }
 
+    function isCodigoNCValor(val) {
+      if (!val) return false;
+      var v = String(val).trim().toUpperCase();
+      return v === 'NC' ||
+        v.indexOf('NC ') === 0 ||
+        v.indexOf('NC—') === 0 ||
+        v.indexOf('NC-') === 0 ||
+        v.indexOf('NÃO CONFORME') !== -1 ||
+        v.indexOf('NAO CONFORME') !== -1;
+    }
+
+    function analisarConformidadeRelatorio(item) {
+      if (!item || item.tipo !== 'relatorio') {
+        return { isNC: false, statusLabel: (item && item.status) || 'Conforme', verificado: false, qtdNC: 0 };
+      }
+
+      /* 1. Relatório CTRS: só é Não Conformidade se Áudio, Vídeo ou Status estiver marcado como NC (nunca por texto em Observações) */
+      var dadosCTRS = item.dadosCTRS ||
+        Markers.extract(item.descResolucao || '', 'CTRS') ||
+        Markers.extract(item.descCriacao || '', 'CTRS');
+      if (dadosCTRS && Array.isArray(dadosCTRS.transmissoes) && dadosCTRS.transmissoes.length > 0) {
+        var qtdNcCTRS = 0;
+        dadosCTRS.transmissoes.forEach(function (tx) {
+          if (!tx) return;
+          if (isCodigoNCValor(tx.audioQ) || isCodigoNCValor(tx.videoQ) || isCodigoNCValor(tx.statusTx)) {
+            qtdNcCTRS++;
+          }
+        });
+        return {
+          isNC: qtdNcCTRS > 0,
+          statusLabel: qtdNcCTRS > 0 ? 'Com Não Conformidade' : 'Conforme',
+          verificado: true,
+          qtdNC: qtdNcCTRS
+        };
+      }
+
+      if (item.htmlRelatorio && typeof item.htmlRelatorio === 'string') {
+        var htmlRaw = item.htmlRelatorio;
+        var temMarcadorNcHtml = /&#9888;\s*NC|⚠\s*NC|ATEN&Ccedil;&Atilde;O:\s*N&Atilde;O CONFORMIDADE|ATENÇÃO:\s*NÃO CONFORMIDADE/i.test(htmlRaw);
+        if (temMarcadorNcHtml) {
+          return { isNC: true, statusLabel: 'Com Não Conformidade', verificado: true, qtdNC: 1 };
+        }
+        if (/Qualidade\s+(&Aacute;|Á)udio|Qualidade\s+V(&iacute;|í)deo/i.test(htmlRaw)) {
+          return { isNC: false, statusLabel: 'Conforme', verificado: true, qtdNC: 0 };
+        }
+      }
+
+      /* 2. Relatório Ronda UDI: só é Não Conformidade se algum dos sistemas estiver como 'nc' (nunca por texto em Observações) */
+      var dadosRonda = item.detalhesRonda || Markers.extract(item.descResolucao || '', 'RONDA');
+      if (dadosRonda && typeof dadosRonda === 'object') {
+        var stSist = dadosRonda.statusSistemas;
+        var qtdNcRonda = 0;
+        if (stSist && typeof stSist === 'object' && Object.keys(stSist).length > 0) {
+          Object.keys(stSist).forEach(function (k) {
+            if (String(stSist[k] || '').toLowerCase() === 'nc') qtdNcRonda++;
+          });
+          return {
+            isNC: qtdNcRonda > 0,
+            statusLabel: qtdNcRonda > 0 ? 'Com Não Conformidade' : 'Conforme',
+            verificado: true,
+            qtdNC: qtdNcRonda
+          };
+        }
+        if (Array.isArray(dadosRonda.naoConformidades)) {
+          qtdNcRonda = dadosRonda.naoConformidades.length;
+          return {
+            isNC: qtdNcRonda > 0,
+            statusLabel: qtdNcRonda > 0 ? 'Com Não Conformidade' : 'Conforme',
+            verificado: true,
+            qtdNC: qtdNcRonda
+          };
+        }
+      }
+
+      /* 3. Fallback para relatórios sem JSON estruturado */
+      var stLow = String(item.status || '').toLowerCase();
+      var isNCFallback = stLow.indexOf('não conform') !== -1 || stLow.indexOf('nao conform') !== -1;
+      return {
+        isNC: isNCFallback,
+        statusLabel: isNCFallback ? 'Com Não Conformidade' : (item.status || 'Conforme'),
+        verificado: false,
+        qtdNC: isNCFallback ? 1 : 0
+      };
+    }
+
     function saveHistorico(list, itemAdicionado) {
       Store.historicoSeedData = list || [];
       Storage.setJSON(KEYS.HISTORICO_CACHE, Store.historicoSeedData);
@@ -2288,7 +2375,24 @@
           mapa[canonKey.slice(3)] = true;
           mapa['h_oc_' + canonKey.slice(3)] = true;
         }
-        lista.push(ocMatch ? mesclarOcNoItemHist(item, ocMatch) : item);
+        var itemFinal = ocMatch ? mesclarOcNoItemHist(item, ocMatch) : item;
+        if (itemFinal && itemFinal.tipo === 'relatorio') {
+          var confRelItem = analisarConformidadeRelatorio(itemFinal);
+          if (confRelItem.verificado) {
+            var novoStatusRel = confRelItem.statusLabel;
+            var novaDescCri = itemFinal.descCriacao;
+            if (!confRelItem.isNC && typeof novaDescCri === 'string' && /\d+\s+falha\(s\)\s+identificada\(s\)\.?/i.test(novaDescCri)) {
+              novaDescCri = novaDescCri.replace(/\d+\s+falha\(s\)\s+identificada\(s\)\.?/i, 'Todas as transmissões em conformidade.');
+            }
+            if (itemFinal.status !== novoStatusRel || novaDescCri !== itemFinal.descCriacao) {
+              itemFinal = Object.assign({}, itemFinal, {
+                status: novoStatusRel,
+                descCriacao: novaDescCri
+              });
+            }
+          }
+        }
+        lista.push(itemFinal);
       });
 
       (Store.ocorrencias || []).forEach(function (oc) {
@@ -2398,11 +2502,11 @@
         return { bg: '#FFFFFF', border: 'var(--border-lt)', left: 'var(--border)', hover: 'var(--blue)', tituloColor: 'var(--txt)', tagCls: 'tag-blue-soft', statusLabel: 'Registro', statusIcon: 'file-text' };
       }
       if (item.tipo === 'relatorio') {
-        var isNC = item.status && String(item.status).toLowerCase().indexOf('não conform') !== -1;
+        var confRel = analisarConformidadeRelatorio(item);
         return {
           bg: '#F0F7FF', border: '#BFDBFE', left: '#0071E3', hover: '#0071E3',
-          tituloColor: '#1E3A8A', tagCls: isNC ? 'tag-y' : 'tag-g',
-          statusLabel: item.status || 'Conforme', statusIcon: isNC ? 'alert-triangle' : 'check-circle-2'
+          tituloColor: '#1E3A8A', tagCls: confRel.isNC ? 'tag-y' : 'tag-g',
+          statusLabel: confRel.statusLabel, statusIcon: confRel.isNC ? 'alert-triangle' : 'check-circle-2'
         };
       }
       if (item.tipo === 'recebimento') {
@@ -5295,16 +5399,19 @@
   }
   function gerarHTMLPreviewCTRSDados(dadosOuItem) {
     if (!dadosOuItem) return '';
+    var d = dadosOuItem.dadosCTRS ||
+            Markers.extract(dadosOuItem.descResolucao || '', 'CTRS') ||
+            Markers.extract(dadosOuItem.descCriacao || '', 'CTRS') ||
+            Markers.extract(dadosOuItem.desc || '', 'CTRS');
+    if (d && Array.isArray(d.transmissoes) && d.transmissoes.length > 0) {
+      return montarTabelaHTMLRelatorioCTRS(d);
+    }
     if (dadosOuItem.htmlRelatorio && typeof dadosOuItem.htmlRelatorio === 'string') {
       var normalizedHtml = dadosOuItem.htmlRelatorio
         .replace(/<strong>Falhas ocorridas:<\/strong>/g, '<strong>Observa&ccedil;&otilde;es:</strong>')
         .replace(/Sem ocorr&ecirc;ncias\./g, 'Sem observa&ccedil;&otilde;es.');
       return Security.sanitizeReportHTML(normalizedHtml);
     }
-    var d = dadosOuItem.dadosCTRS ||
-            Markers.extract(dadosOuItem.descResolucao || '', 'CTRS') ||
-            Markers.extract(dadosOuItem.descCriacao || '', 'CTRS') ||
-            Markers.extract(dadosOuItem.desc || '', 'CTRS');
     if (!d) {
       var tit = dadosOuItem.titulo || '';
       var tipoExtraido = 'INTEGRAÇÃO NOTÍCIA';
@@ -6969,13 +7076,14 @@
           var spNum = parseFloat(d.satSpDb);
           if (!isNaN(spNum)) satSpVals.push(spNum);
         }
-        if (d.naoConformidades && Array.isArray(d.naoConformidades)) {
+        var temNcNesteRel = Array.isArray(d.naoConformidades) && d.naoConformidades.length > 0;
+        if (temNcNesteRel) {
           d.naoConformidades.forEach(function (nc) {
             naoConformidades.push('DATA: ' + (dataR || 'Recente') + ' - ' + nc);
           });
-        }
-        if (d.obs) {
-          naoConformidades.push('DATA: ' + (dataR || 'Recente') + ' - Obs: ' + d.obs);
+          if (d.obs) {
+            naoConformidades.push('DATA: ' + (dataR || 'Recente') + ' - Obs: ' + d.obs);
+          }
         }
       });
       var statusMap = {};
@@ -8255,8 +8363,8 @@
       var d = extrairDadosCTRSDeItemHistorico(hist);
       if (!d) return;
       var delta = direcao < 0 ? -1 : 1;
-      var listaMet = Array.isArray(d.metricasContabilizadas) ? d.metricasContabilizadas : [];
-      if (listaMet.length === 0 && Array.isArray(d.transmissoes)) {
+      var listaMet = [];
+      if (Array.isArray(d.transmissoes) && d.transmissoes.length > 0) {
         var tipoUp = (d.chaveJornal || d.tipo || 'INTEGRAÇÃO NOTÍCIA').toUpperCase();
         var cj = 'INTEGRAÇÃO NOTÍCIA';
         if (tipoUp.indexOf('NOTÍCIA') !== -1 || tipoUp.indexOf('NOTICIA') !== -1 || tipoUp === 'IN') cj = 'INTEGRAÇÃO NOTÍCIA';
@@ -8266,14 +8374,21 @@
         else cj = tipoUp;
         d.transmissoes.forEach(function (tx) {
           if (!tx) return;
-          var temNC = (tx.audioQ === 'NC' || tx.videoQ === 'NC' || tx.statusTx === 'NC');
-          var temCanc = !temNC && (tx.statusTx === 'NA' || tx.statusTx === 'CA' || tx.audioQ === 'NA' || tx.videoQ === 'NA');
+          var aUp = String(tx.audioQ || '').trim().toUpperCase();
+          var vUp = String(tx.videoQ || '').trim().toUpperCase();
+          var sUp = String(tx.statusTx || '').trim().toUpperCase();
+          var temNC = (aUp === 'NC' || aUp.indexOf('NC ') === 0 || aUp.indexOf('NÃO CONFORME') !== -1 ||
+                       vUp === 'NC' || vUp.indexOf('NC ') === 0 || vUp.indexOf('NÃO CONFORME') !== -1 ||
+                       sUp === 'NC' || sUp.indexOf('NC ') === 0 || sUp.indexOf('NÃO CONFORME') !== -1);
+          var temCanc = !temNC && (sUp === 'NA' || sUp === 'CA' || sUp.indexOf('CA ') === 0 || aUp === 'NA' || aUp === 'CA' || vUp === 'NA' || vUp === 'CA');
           listaMet.push({
             telejornal: cj,
             equipamento: tx.infra || '',
             status: temNC ? 'nc' : (temCanc ? 'canc' : 'conf')
           });
         });
+      } else if (Array.isArray(d.metricasContabilizadas)) {
+        listaMet = d.metricasContabilizadas.slice();
       }
       if (listaMet.length === 0) return;
       listaMet.forEach(function (m) {
@@ -9260,12 +9375,102 @@
       if (sRole) sRole.textContent = labelCargo;
       var cfgCargo = document.getElementById('cfg-cargo');
       if (cfgCargo) cfgCargo.value = labelCargo;
+      try { atualizarUISegurancaConfig(); } catch (eSeg) {}
     }
     window.aplicarPerfilOperadorAutenticado = aplicarPerfilOperadorAutenticado;
+
+    function toggleVisibilidadeSenha(inputId, btnEl) {
+      var inp = document.getElementById(inputId);
+      if (!inp) return;
+      var mostrar = inp.type === 'password';
+      inp.type = mostrar ? 'text' : 'password';
+      if (btnEl) {
+        var ico = btnEl.querySelector('svg, i');
+        if (ico) {
+          btnEl.innerHTML = '<i data-lucide="' + (mostrar ? 'eye-off' : 'eye') + '" style="width:15px;height:15px;"></i>';
+          if (app.UI) app.UI.refreshIcons(btnEl);
+        }
+      }
+    }
+    window.toggleVisibilidadeSenha = toggleVisibilidadeSenha;
+
+    function atualizarFeedbackSenhaRecuperacao() {
+      var hintEl = document.getElementById('ident-rec-senha-hint');
+      if (!hintEl) return;
+      var s1 = (document.getElementById('ident-rec-nova-senha') ? document.getElementById('ident-rec-nova-senha').value : '').trim();
+      var s2 = (document.getElementById('ident-rec-confirma-senha') ? document.getElementById('ident-rec-confirma-senha').value : '').trim();
+      if (!s1 && !s2) {
+        hintEl.style.display = 'none';
+        return;
+      }
+      hintEl.style.display = 'block';
+      if (s1.length < 6) {
+        hintEl.style.color = '#B45309';
+        hintEl.textContent = 'A nova senha precisa ter pelo menos 6 caracteres (' + s1.length + '/6).';
+      } else if (s2 && s1 !== s2) {
+        hintEl.style.color = '#DC2626';
+        hintEl.textContent = 'As senhas digitadas ainda não coincidem.';
+      } else if (s2 && s1 === s2) {
+        hintEl.style.color = '#15803D';
+        hintEl.textContent = '✓ Senhas conferem.';
+      } else {
+        hintEl.style.color = '#1D4ED8';
+        hintEl.textContent = 'Repita a nova senha abaixo para confirmar.';
+      }
+    }
+    window.atualizarFeedbackSenhaRecuperacao = atualizarFeedbackSenhaRecuperacao;
+
+    function limparCamposRecuperacaoSenha() {
+      ['ident-rec-codigo', 'ident-rec-nova-senha', 'ident-rec-confirma-senha'].forEach(function (fid) {
+        var el = document.getElementById(fid);
+        if (el) el.value = '';
+      });
+      var hintEl = document.getElementById('ident-rec-senha-hint');
+      if (hintEl) hintEl.style.display = 'none';
+    }
+
+    var _cooldownRecTimer = null;
+    function pararCooldownReenvioCodigo() {
+      if (_cooldownRecTimer) {
+        clearInterval(_cooldownRecTimer);
+        _cooldownRecTimer = null;
+      }
+      var btnReenv = document.getElementById('btn-reenviar-codigo-rec');
+      if (btnReenv) {
+        btnReenv.disabled = false;
+        btnReenv.style.opacity = '';
+        btnReenv.style.cursor = 'pointer';
+        btnReenv.textContent = 'Reenviar código';
+      }
+    }
+
+    function iniciarCooldownReenvioCodigo(segundos) {
+      pararCooldownReenvioCodigo();
+      var restante = Math.max(1, Number(segundos) || 30);
+      var btnReenv = document.getElementById('btn-reenviar-codigo-rec');
+      function atualizarBtn() {
+        if (!btnReenv) return;
+        if (restante <= 0) {
+          pararCooldownReenvioCodigo();
+          return;
+        }
+        btnReenv.disabled = true;
+        btnReenv.style.opacity = '0.6';
+        btnReenv.style.cursor = 'not-allowed';
+        btnReenv.textContent = 'Reenviar em ' + restante + 's';
+      }
+      atualizarBtn();
+      _cooldownRecTimer = setInterval(function () {
+        restante--;
+        atualizarBtn();
+      }, 1000);
+    }
 
     function resetarFluxoEmailIdentificacao() {
       window._operadorLoginPendente = null;
       window._modoRecuperacaoSenha = false;
+      pararCooldownReenvioCodigo();
+      limparCamposRecuperacaoSenha();
       var emailInput = document.getElementById('ident-operador-email');
       var cardEl     = document.getElementById('ident-operador-card');
       var boxCriar   = document.getElementById('ident-box-criar-senha');
@@ -9290,75 +9495,129 @@
     }
     window.resetarFluxoEmailIdentificacao = resetarFluxoEmailIdentificacao;
 
+    function abrirTelaCodigoRecuperacaoExistente() {
+      var boxDig = document.getElementById('ident-box-digitar-senha');
+      var boxRec = document.getElementById('ident-box-recuperar-senha');
+      var btn    = document.getElementById('btn-confirmar-identificacao');
+      var msgEl  = document.getElementById('ident-chave-msg');
+      window._modoRecuperacaoSenha = true;
+      if (boxDig) boxDig.style.display = 'none';
+      if (boxRec) boxRec.style.display = 'flex';
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Redefinir Senha e Entrar';
+      }
+      exibirMsgLogin(msgEl, 'Informe o <strong>código de 6 dígitos</strong> já recebido no seu e-mail e defina sua nova senha.', 'info');
+      var codEl = document.getElementById('ident-rec-codigo');
+      if (codEl) setTimeout(function () { codEl.focus(); }, 80);
+    }
+    window.abrirTelaCodigoRecuperacaoExistente = abrirTelaCodigoRecuperacaoExistente;
+
     var _ultimoEnvioCodigoRec = 0;
+    var _enviandoCodigoRec = false;
     async function solicitarRecuperacaoSenha() {
+      if (_enviandoCodigoRec) return;
       var op = window._operadorLoginPendente;
       var emailInput = document.getElementById('ident-operador-email');
       var email = ((op && op.email) || (emailInput ? emailInput.value : '') || '').trim().toLowerCase();
       var msgEl = document.getElementById('ident-chave-msg');
-      if (!email) return;
+      if (!email) {
+        exibirMsgLogin(msgEl, 'Informe primeiro o seu <strong>e-mail corporativo</strong>.', 'erro');
+        return;
+      }
 
       var agora = Date.now();
-      if (agora - _ultimoEnvioCodigoRec < 30000) {
-        var falta = Math.ceil((30000 - (agora - _ultimoEnvioCodigoRec)) / 1000);
+      if (agora - _ultimoEnvioCodigoRec < 45000) {
+        var falta = Math.ceil((45000 - (agora - _ultimoEnvioCodigoRec)) / 1000);
         exibirMsgLogin(msgEl, 'Aguarde <strong>' + falta + 's</strong> antes de solicitar um novo código.', 'info');
         return;
       }
 
       var relayUrl = typeof app.getEmailRelayUrl === 'function' ? app.getEmailRelayUrl() : '';
       if (!relayUrl) {
-        exibirMsgLogin(msgEl, 'Serviço de envio de e-mail não configurado nesta estação.', 'erro');
+        exibirMsgLogin(msgEl, 'Serviço de envio de e-mail não configurado nesta estação. Solicite o reset de senha à <strong>TI/ADM</strong>.', 'erro');
         return;
       }
 
       var boxDig = document.getElementById('ident-box-digitar-senha');
       var boxRec = document.getElementById('ident-box-recuperar-senha');
       var btn    = document.getElementById('btn-confirmar-identificacao');
+      var btnReenv = document.getElementById('btn-reenviar-codigo-rec');
       window._modoRecuperacaoSenha = true;
       if (boxDig) boxDig.style.display = 'none';
       if (boxRec) boxRec.style.display = 'flex';
       if (btn) btn.textContent = 'Redefinir Senha e Entrar';
+      if (btnReenv) {
+        btnReenv.disabled = true;
+        btnReenv.style.opacity = '0.6';
+        btnReenv.textContent = 'Enviando...';
+      }
 
       exibirMsgLogin(msgEl, 'Enviando código de verificação para <strong>' + escapeHTML(email) + '</strong>...', 'info');
+      _enviandoCodigoRec = true;
       _ultimoEnvioCodigoRec = agora;
+
+      var abortCtrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      var timeoutId = abortCtrl ? setTimeout(function () { abortCtrl.abort(); }, 20000) : null;
       try {
-        var resMail = await fetch(relayUrl, {
+        var fetchOpts = {
           method: 'POST',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: JSON.stringify({
             action: 'recuperar_senha',
             email: email,
-            nome: (op && op.nome) ? op.nome : 'Operador',
-            sessionToken: (Session && typeof Session.getAccessToken === 'function') ? Session.getAccessToken() : ''
+            nome: (op && op.nome) ? op.nome : 'Operador'
           })
-        });
+        };
+        if (abortCtrl) fetchOpts.signal = abortCtrl.signal;
+
+        var resMail = await fetch(relayUrl, fetchOpts);
+        if (timeoutId) clearTimeout(timeoutId);
         if (!resMail.ok) {
           throw new Error('HTTP ' + resMail.status);
         }
         var respTxt = '';
-        try { respTxt = await resMail.text(); } catch (eTxt) {}
-        if (respTxt) {
-          try {
-            var respJson = JSON.parse(respTxt);
-            if (respJson && respJson.ok === false) {
-              throw new Error(respJson.error || respJson.message || 'Falha no envio do código');
-            }
-          } catch (eJson) {
-            if (eJson && eJson.name !== 'SyntaxError') throw eJson;
-          }
+        try { respTxt = (await resMail.text() || '').trim(); } catch (eTxt) {}
+        if (!respTxt) {
+          throw new Error('Resposta vazia do serviço de e-mail (relay sem suporte a recuperar_senha)');
         }
+        if (respTxt.charAt(0) === '<' || /^<!doctype/i.test(respTxt) || /<html/i.test(respTxt)) {
+          throw new Error('O serviço de e-mail retornou HTML em vez de JSON (verifique a implantação pública do Apps Script)');
+        }
+        var respJson = null;
+        try {
+          respJson = JSON.parse(respTxt);
+        } catch (eJson) {
+          throw new Error('Resposta inválida do serviço de e-mail (formato não-JSON)');
+        }
+        if (!respJson || respJson.ok !== true) {
+          throw new Error((respJson && (respJson.error || respJson.message)) || 'O serviço de e-mail não confirmou o envio do código');
+        }
+        iniciarCooldownReenvioCodigo(45);
         exibirMsgLogin(msgEl, '📩 Código enviado! Confira sua caixa de entrada (ou spam) em <strong>' + escapeHTML(email) + '</strong>.', 'ok');
         var codEl = document.getElementById('ident-rec-codigo');
         if (codEl) { codEl.value = ''; setTimeout(function () { codEl.focus(); }, 100); }
       } catch (err) {
+        if (timeoutId) clearTimeout(timeoutId);
         _ultimoEnvioCodigoRec = 0;
-        exibirMsgLogin(msgEl, 'Não foi possível enviar o código por e-mail (' + escapeHTML((err && err.message) || 'erro de rede') + '). Tente novamente.', 'erro');
+        pararCooldownReenvioCodigo();
+        var errMsg = (err && err.name === 'AbortError')
+          ? 'tempo limite excedido (20s)'
+          : ((err && err.message) || 'erro de rede');
+        exibirMsgLogin(
+          msgEl,
+          '❌ Não foi possível enviar o código por e-mail (<strong>' + escapeHTML(errMsg) + '</strong>).<br><span style="font-size:11px;">Se o problema persistir, solicite à <strong>TI/ADM</strong> a liberação de 1º acesso em <em>Configurações → Segurança &amp; Senha</em>.</span>',
+          'erro'
+        );
+      } finally {
+        _enviandoCodigoRec = false;
       }
     }
     window.solicitarRecuperacaoSenha = solicitarRecuperacaoSenha;
 
     function voltarLoginRecuperacaoSenha() {
       window._modoRecuperacaoSenha = false;
+      limparCamposRecuperacaoSenha();
       var boxDig = document.getElementById('ident-box-digitar-senha');
       var boxRec = document.getElementById('ident-box-recuperar-senha');
       var msgEl  = document.getElementById('ident-chave-msg');
@@ -9578,17 +9837,33 @@
             { p_email: opAtivo.email || email, p_codigo_hash: codHash, p_nova_senha_hash: novaSenhaHash },
             reqOpts
           );
-          if (!resReset.ok || !resReset.data || !resReset.data.ok) {
-            var motivo = (resReset.data && resReset.data.motivo) || '';
+          var resetPayload = Array.isArray(resReset.data) ? resReset.data[0] : resReset.data;
+          var resetOk = resReset.ok && (resetPayload === true || Boolean(resetPayload && resetPayload.ok === true));
+          if (!resetOk) {
+            var motivo = (resetPayload && resetPayload.motivo) || '';
             var msgErr = '❌ Código inválido ou expirado.';
-            if (motivo === 'codigo_expirado') msgErr = '⏰ Este código expirou. Clique em <strong>Reenviar código</strong>.';
-            else if (motivo === 'muitas_tentativas') msgErr = '🔒 Limite de tentativas atingido. Solicite um novo código.';
-            else if (motivo === 'codigo_invalido') msgErr = '❌ <strong>Código incorreto.</strong> Confira os 6 dígitos enviados ao seu e-mail.';
+            if (resReset.status === 404) {
+              msgErr = '⚠️ A função de redefinição (<code>redefinir_senha_por_codigo</code>) ainda não está instalada no banco Supabase.';
+            } else if (resReset.status === 401 || resReset.status === 403) {
+              msgErr = '⚠️ Sem permissão para chamar a função de redefinição no banco (HTTP ' + resReset.status + ').';
+            } else if (resReset.status >= 500) {
+              msgErr = '⚠️ Erro interno no servidor ao redefinir a senha (HTTP ' + resReset.status + '). Tente novamente.';
+            } else if (motivo === 'codigo_expirado') {
+              msgErr = '⏰ Este código expirou. Clique em <strong>Reenviar código</strong>.';
+            } else if (motivo === 'muitas_tentativas') {
+              msgErr = '🔒 Limite de tentativas atingido. Solicite um novo código.';
+            } else if (motivo === 'sem_solicitacao') {
+              msgErr = '📩 Nenhuma solicitação de código ativa para este e-mail. Clique em <strong>Reenviar código</strong>.';
+            } else if (motivo === 'codigo_invalido') {
+              msgErr = '❌ <strong>Código incorreto.</strong> Confira os 6 dígitos enviados ao seu e-mail.';
+            }
             exibirMsgLogin(msgEl, msgErr, 'erro');
             if (btn) { btn.disabled = false; btn.textContent = 'Redefinir Senha e Entrar'; }
             return;
           }
           window._modoRecuperacaoSenha = false;
+          pararCooldownReenvioCodigo();
+          limparCamposRecuperacaoSenha();
         } catch (errRec) {
           exibirMsgLogin(msgEl, 'Erro ao redefinir senha: ' + escapeHTML(errRec.message || 'falha de rede'), 'erro');
           if (btn) { btn.disabled = false; btn.textContent = 'Redefinir Senha e Entrar'; }
@@ -9895,8 +10170,229 @@
           '</button>';
       }
       if (app.UI) app.UI.refreshIcons(actionsEl);
+      try { atualizarUISegurancaConfig(); } catch (eSeg2) {}
     }
     window.atualizarUIStatusBancoConfig = atualizarUIStatusBancoConfig;
+
+    /* ─── Segurança da Conta: Alterar Própria Senha & Reset por TI/ADM ─── */
+    var _operadoresAdminCarregados = false;
+    function atualizarUISegurancaConfig() {
+      var adminWrap = document.getElementById('cfg-admin-reset-wrap');
+      if (!adminWrap) return;
+      var ehAdmin = Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], '', true);
+      adminWrap.style.display = ehAdmin ? 'block' : 'none';
+      if (ehAdmin && !_operadoresAdminCarregados) {
+        carregarOperadoresParaResetAdmin();
+      }
+      if (app.UI) app.UI.refreshIcons(document.getElementById('cfg-card-seguranca'));
+    }
+
+    async function carregarOperadoresParaResetAdmin() {
+      var sel = document.getElementById('cfg-admin-reset-select');
+      if (!sel || !window.DBService || typeof window.DBService.select !== 'function') return;
+      if (typeof window.isEstacaoConectadaTV === 'function' && !window.isEstacaoConectadaTV()) {
+        sel.innerHTML = '<option value="">Conecte ao banco para carregar operadores</option>';
+        return;
+      }
+      try {
+        var res = await window.DBService.select(
+          'operadores_publico',
+          'ativo=eq.true&select=id,nome,email,praca,tag_perfil,possui_senha&order=nome.asc&limit=300'
+        );
+        if (res.status === 404) {
+          res = await window.DBService.select(
+            'operadores',
+            'ativo=eq.true&select=id,nome,email,praca,tag_perfil&order=nome.asc&limit=300'
+          );
+        }
+        if (!res.ok || !Array.isArray(res.data)) {
+          sel.innerHTML = '<option value="">Não foi possível carregar operadores</option>';
+          return;
+        }
+        _operadoresAdminCarregados = true;
+        var meuEmail = Session.getUserEmail().toLowerCase();
+        var opcoes = '<option value="">Selecione um operador...</option>';
+        res.data.forEach(function (op) {
+          if (!op || !op.email) return;
+          var em = String(op.email).trim();
+          var extra = (op.possui_senha === false) ? ' — sem senha' : '';
+          var lbl = (op.nome || em) + ' (' + em + ')' + (op.praca ? ' · ' + op.praca : '') + extra;
+          if (em.toLowerCase() === meuEmail) lbl += ' [Você]';
+          opcoes += '<option value="' + escapeHTML(em) + '" data-op-id="' + escapeHTML(op.id || '') + '" data-op-nome="' + escapeHTML(op.nome || em) + '">' + escapeHTML(lbl) + '</option>';
+        });
+        sel.innerHTML = opcoes;
+      } catch (e) {
+        sel.innerHTML = '<option value="">Erro ao carregar operadores</option>';
+      }
+    }
+
+    async function alterarPropriaSenhaConfig(btnEl) {
+      var msgEl = document.getElementById('cfg-senha-msg');
+      var email = Session.getUserEmail().trim().toLowerCase();
+      if (!email) {
+        exibirMsgLogin(msgEl, 'Faça login com seu <strong>e-mail corporativo</strong> para alterar sua senha.', 'erro');
+        return;
+      }
+      if (typeof window.isEstacaoConectadaTV === 'function' && !window.isEstacaoConectadaTV()) {
+        exibirMsgLogin(msgEl, 'Conecte esta estação ao banco de dados antes de alterar a senha.', 'erro');
+        return;
+      }
+      var inAtual = document.getElementById('cfg-senha-atual');
+      var inNova  = document.getElementById('cfg-senha-nova');
+      var inConf  = document.getElementById('cfg-senha-confirma');
+      var sAtual = (inAtual ? inAtual.value : '').trim();
+      var sNova  = (inNova  ? inNova.value  : '').trim();
+      var sConf  = (inConf  ? inConf.value  : '').trim();
+
+      if (!sAtual) {
+        exibirMsgLogin(msgEl, 'Digite sua <strong>senha atual</strong>.', 'erro');
+        if (inAtual) inAtual.focus();
+        return;
+      }
+      if (sNova.length < 6) {
+        exibirMsgLogin(msgEl, 'A nova senha deve ter pelo menos <strong>6 caracteres</strong>.', 'erro');
+        if (inNova) inNova.focus();
+        return;
+      }
+      if (sNova !== sConf) {
+        exibirMsgLogin(msgEl, 'A confirmação da nova senha <strong>não confere</strong>.', 'erro');
+        if (inConf) inConf.focus();
+        return;
+      }
+      if (sNova === sAtual) {
+        exibirMsgLogin(msgEl, 'A nova senha precisa ser diferente da senha atual.', 'erro');
+        return;
+      }
+
+      var btn = btnEl || document.getElementById('btn-cfg-alterar-senha');
+      var txtOrig = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Validando...'; }
+      exibirMsgLogin(msgEl, 'Validando senha atual no banco...', 'info');
+
+      try {
+        var hashAtualPbkdf2 = await hashSenhaSHA256(sAtual, email);
+        var hashAtualLegado = await hashSenhaSHA256(sAtual);
+        var hashNovoPbkdf2  = await hashSenhaSHA256(sNova, email);
+
+        var hashAntigoValido = '';
+        var resAuth = await window.DBService.rpc('autenticar_operador', { p_email: email, p_senha_hash: hashAtualPbkdf2 });
+        if (resAuth.ok && Array.isArray(resAuth.data) && resAuth.data[0] && resAuth.data[0].autenticado === true) {
+          hashAntigoValido = hashAtualPbkdf2;
+        } else if (resAuth.status !== 404) {
+          var resAuthLeg = await window.DBService.rpc('autenticar_operador', { p_email: email, p_senha_hash: hashAtualLegado });
+          if (resAuthLeg.ok && Array.isArray(resAuthLeg.data) && resAuthLeg.data[0] && resAuthLeg.data[0].autenticado === true) {
+            hashAntigoValido = hashAtualLegado;
+          }
+        } else {
+          var resOp = await window.DBService.select('operadores', 'email=ilike.' + encodeURIComponent(email) + '&select=id,senha_hash&limit=1');
+          var opRow = (resOp.ok && Array.isArray(resOp.data)) ? resOp.data[0] : null;
+          if (opRow && (opRow.senha_hash === hashAtualPbkdf2 || opRow.senha_hash === hashAtualLegado)) {
+            hashAntigoValido = opRow.senha_hash;
+          }
+        }
+
+        if (!hashAntigoValido) {
+          exibirMsgLogin(msgEl, '❌ <strong>Senha atual incorreta.</strong> Tente novamente.', 'erro');
+          if (inAtual) { inAtual.focus(); inAtual.select(); }
+          return;
+        }
+
+        if (btn) btn.textContent = 'Salvando nova senha...';
+        var resUpd = await window.DBService.rpc('atualizar_hash_legado_operador', {
+          p_email: email,
+          p_hash_antigo: hashAntigoValido,
+          p_hash_novo: hashNovoPbkdf2
+        });
+        var salvou = resUpd.ok && resUpd.data !== false;
+        if (resUpd.status === 404) {
+          var resPatch = await window.DBService.patch(
+            'operadores',
+            'email=ilike.' + encodeURIComponent(email),
+            { senha_hash: hashNovoPbkdf2, atualizado_em: new Date().toISOString() }
+          );
+          salvou = resPatch.ok;
+        }
+        if (!salvou) {
+          exibirMsgLogin(msgEl, '⚠️ Não foi possível atualizar a senha no banco. Tente novamente ou contate a TI.', 'erro');
+          return;
+        }
+
+        if (inAtual) inAtual.value = '';
+        if (inNova)  inNova.value  = '';
+        if (inConf)  inConf.value  = '';
+        exibirMsgLogin(msgEl, '✅ <strong>Senha alterada com sucesso!</strong> Use a nova senha no próximo acesso.', 'ok');
+        if (typeof window.mostrarToast === 'function') {
+          window.mostrarToast('Senha Atualizada', 'Sua senha pessoal foi alterada com sucesso.', 'success');
+        }
+      } catch (err) {
+        exibirMsgLogin(msgEl, 'Erro ao alterar senha: ' + escapeHTML((err && err.message) || 'falha de rede'), 'erro');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = txtOrig;
+          if (app.UI) app.UI.refreshIcons(btn);
+        }
+      }
+    }
+    window.alterarPropriaSenhaConfig = alterarPropriaSenhaConfig;
+
+    async function resetarSenhaOperadorAdminConfig(btnEl) {
+      if (!Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], 'resetar senha de operador')) return;
+      var sel = document.getElementById('cfg-admin-reset-select');
+      var msgEl = document.getElementById('cfg-admin-reset-msg');
+      var emailAlvo = sel ? sel.value.trim() : '';
+      if (!emailAlvo) {
+        exibirMsgLogin(msgEl, 'Selecione um operador na lista acima.', 'erro');
+        return;
+      }
+      var optSel = sel.options[sel.selectedIndex];
+      var nomeAlvo = (optSel && optSel.getAttribute('data-op-nome')) || emailAlvo;
+      var idAlvo   = (optSel && optSel.getAttribute('data-op-id')) || '';
+      if (!confirm('Resetar a senha de "' + nomeAlvo + '" (' + emailAlvo + ')?\n\nNo próximo login, o operador será direcionado para criar uma nova senha (1º acesso).')) {
+        return;
+      }
+      var btn = btnEl || document.getElementById('btn-cfg-admin-reset-senha');
+      var txtOrig = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Resetando...'; }
+      exibirMsgLogin(msgEl, 'Liberando 1º acesso para <strong>' + escapeHTML(nomeAlvo) + '</strong>...', 'info');
+      try {
+        var resRpc = await window.DBService.rpc('resetar_senha_operador_admin', {
+          p_email_admin: Session.getUserEmail(),
+          p_email_alvo: emailAlvo
+        });
+        var payload = Array.isArray(resRpc.data) ? resRpc.data[0] : resRpc.data;
+        var okReset = resRpc.ok && (payload === true || Boolean(payload && payload.ok === true));
+        if (resRpc.status === 404) {
+          var filtroPatch = idAlvo ? ('id=eq.' + encodeURIComponent(idAlvo)) : ('email=ilike.' + encodeURIComponent(emailAlvo));
+          var resPatch = await window.DBService.patch(
+            'operadores',
+            filtroPatch,
+            { senha_hash: null, atualizado_em: new Date().toISOString() }
+          );
+          okReset = resPatch.ok;
+        }
+        if (!okReset) {
+          var errDet = (payload && (payload.motivo || payload.error)) || ('HTTP ' + (resRpc.status || 0));
+          exibirMsgLogin(msgEl, '⚠️ Não foi possível resetar a senha (' + escapeHTML(errDet) + '). Instale a RPC <code>resetar_senha_operador_admin</code> no Supabase.', 'erro');
+          return;
+        }
+        _operadoresAdminCarregados = false;
+        carregarOperadoresParaResetAdmin();
+        exibirMsgLogin(msgEl, '✅ Senha de <strong>' + escapeHTML(nomeAlvo) + '</strong> resetada! O operador já pode entrar com o e-mail e criar uma nova senha.', 'ok');
+        if (typeof window.mostrarToast === 'function') {
+          window.mostrarToast('1º Acesso Liberado', nomeAlvo + ' já pode cadastrar uma nova senha no próximo login.', 'success');
+        }
+      } catch (err) {
+        exibirMsgLogin(msgEl, 'Erro ao resetar senha: ' + escapeHTML((err && err.message) || 'falha de rede'), 'erro');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = txtOrig;
+          if (app.UI) app.UI.refreshIcons(btn);
+        }
+      }
+    }
+    window.resetarSenhaOperadorAdminConfig = resetarSenhaOperadorAdminConfig;
 
     /* ─── Revalidação Silenciosa de Perfil/Status no Banco (neutraliza adulteração de localStorage) ─── */
     async function revalidarSessaoOperadorNoBanco() {
@@ -10102,9 +10598,9 @@
       var tagMeu = eMeu ? '<span class="tag tag-ind">Seu Registro / Resolução</span>' : '';
       var tagTipo = getTagTipoBadge(item);
       if (item.tipo === 'relatorio') {
-        if (item.status) {
-          var isNCRel = String(item.status).toLowerCase().indexOf('não conform') !== -1;
-          tagTipo += ' <span class="tag ' + (isNCRel ? 'tag-y' : 'tag-g') + '" style="font-weight:600;display:inline-flex;align-items:center;gap:3px;"><i data-lucide="' + (isNCRel ? 'alert-triangle' : 'check-circle-2') + '" style="width:11px;height:11px;stroke-width:2.2;"></i>' + escapeHTML(item.status) + '</span>';
+        var stRelCard = obterEstiloSemanticoHistoricoItem(item);
+        if (stRelCard && stRelCard.statusLabel) {
+          tagTipo += ' <span class="tag ' + stRelCard.tagCls + '" style="font-weight:600;display:inline-flex;align-items:center;gap:3px;"><i data-lucide="' + stRelCard.statusIcon + '" style="width:11px;height:11px;stroke-width:2.2;"></i>' + escapeHTML(stRelCard.statusLabel) + '</span>';
         }
       } else if (item.tipo === 'ocorrencia') {
         if (isReaberta) {
@@ -10445,7 +10941,9 @@
     } else {
       html += relacionados.slice(0, 6).map(function(rel) {
         var stRel = obterEstiloSemanticoHistoricoItem(rel);
-        var statusTexto = rel.status || (rel.resolucao && rel.resolucao.statusRes) || stRel.statusLabel;
+        var statusTexto = (rel.tipo === 'relatorio')
+          ? stRel.statusLabel
+          : (rel.status || (rel.resolucao && rel.resolucao.statusRes) || stRel.statusLabel);
         var dataFmt = (rel.dataResolucao || rel.dataCriacao || '').substring(0, 10);
         var respFmt = rel.resolvidoPor || rel.criadoPor || 'Sistema';
         var tipoMiniBadge = rel.tipo === 'relatorio'
@@ -10951,13 +11449,15 @@
       ? ''
       : (item.dataResolucao || (item.resolucao && item.resolucao.data ? formatDataHoraLocal(item.resolucao.data) : '') || (ocFound && ocFound.resolucao && ocFound.resolucao.data ? formatDataHoraLocal(ocFound.resolucao.data) : '') || '');
     var dataRes = dataResRaw ? formatarDataHoraBR(dataResRaw) : '';
-    var statusFinal = item.status || (item.resolucao && item.resolucao.statusRes) || (ocFound && ocFound.resolucao && ocFound.resolucao.statusRes) || 'Concluído';
+    var stDet = obterEstiloSemanticoHistoricoItem(item);
+    var statusFinal = (item.tipo === 'relatorio')
+      ? stDet.statusLabel
+      : (item.status || (item.resolucao && item.resolucao.statusRes) || (ocFound && ocFound.resolucao && ocFound.resolucao.statusRes) || 'Concluído');
     var modalTitle = document.getElementById('hist-det-title');
     var modalTags  = document.getElementById('hist-det-tags');
     var modalBody  = document.getElementById('hist-det-body');
     if (modalTitle) modalTitle.textContent = item.titulo;
     if (modalTags) {
-      var stDet = obterEstiloSemanticoHistoricoItem(item);
       var tagMeu = isItemDoUsuario(item) ? '<span class="tag tag-ind">Seu Registro / Resolução</span>' : '';
       var prioBadgeTop = '';
       var prioValTop = (ocFound && ocFound.prio) || item.prio || '';
@@ -12319,73 +12819,214 @@
       var idsLixeira = Array.isArray(Store.lixeiraData)
         ? Store.lixeiraData.map(function (i) { return i && i.id; }).filter(Boolean)
         : [];
-      var minTj = {};
-      var minEq = {};
+      var migradosKey = isUdi ? 'tv_ctrs_nc_migrados_v1_udi' : 'tv_ctrs_nc_migrados_v1_jf';
+      var migradosMap = Storage.getJSON(migradosKey, {}) || {};
+      if (!migradosMap || typeof migradosMap !== 'object') migradosMap = {};
+      var novosMigradosIds = [];
+
+      var reaisTj = {};
+      var reaisEq = {};
+      var falsoNcTj = {};
+      var falsoNcEq = {};
+      var qtdRelatoriosCTRS = 0;
+
+      function normChaveJornal(raw) {
+        var tipoUp = String(raw || 'INTEGRAÇÃO NOTÍCIA').trim().toUpperCase();
+        if (tipoUp.indexOf('NOTÍCIA') !== -1 || tipoUp.indexOf('NOTICIA') !== -1 || tipoUp === 'IN') return 'INTEGRAÇÃO NOTÍCIA';
+        if (tipoUp === 'MG1') return 'MG1';
+        if (tipoUp === 'MG2') return 'MG2';
+        if (tipoUp.indexOf('GIRO') !== -1) return 'GIRO MG2';
+        return tipoUp;
+      }
+
+      function addMetricBucket(map, key, campo, qtd) {
+        if (!key) return;
+        var k = String(key).trim().toUpperCase();
+        if (!k) return;
+        if (!map[k]) map[k] = { conf: 0, nc: 0, canc: 0 };
+        map[k][campo] = (map[k][campo] || 0) + (qtd || 1);
+      }
+
+      /* 1. Soma todas as transmissões reais dos relatórios CTRS (ignorando texto em Observações) */
       Store.historicoSeedData.forEach(function (h) {
         if (!h || h.tipo !== 'relatorio' || h.status === 'lixeira' || idsLixeira.indexOf(h.id) !== -1) return;
         var hPraca = h.praca || h.local || 'Juiz de Fora';
         if ((hPraca.indexOf('Uber') !== -1) !== isUdi) return;
         var d = h.dadosCTRS || Markers.extract(h.descResolucao || '', 'CTRS');
         if (!d) return;
-        var listaM = Array.isArray(d.metricasContabilizadas) ? d.metricasContabilizadas.slice() : [];
-        if (listaM.length === 0 && Array.isArray(d.transmissoes)) {
-          var tipoUp = (d.chaveJornal || d.tipo || 'INTEGRAÇÃO NOTÍCIA').toUpperCase();
-          var cj = 'INTEGRAÇÃO NOTÍCIA';
-          if (tipoUp.indexOf('NOTÍCIA') !== -1 || tipoUp.indexOf('NOTICIA') !== -1 || tipoUp === 'IN') cj = 'INTEGRAÇÃO NOTÍCIA';
-          else if (tipoUp === 'MG1') cj = 'MG1';
-          else if (tipoUp === 'MG2') cj = 'MG2';
-          else if (tipoUp.indexOf('GIRO') !== -1) cj = 'GIRO MG2';
-          else cj = tipoUp;
+        qtdRelatoriosCTRS++;
+
+        var cj = normChaveJornal(d.chaveJornal || d.tipo);
+        var listaM = [];
+        var realNcNesteRel = 0;
+        var realNcPorEqNesteRel = {};
+
+        if (Array.isArray(d.transmissoes) && d.transmissoes.length > 0) {
           d.transmissoes.forEach(function (tx) {
             if (!tx) return;
-            var temNC = (tx.audioQ === 'NC' || tx.videoQ === 'NC' || tx.statusTx === 'NC');
-            var temCanc = !temNC && (tx.statusTx === 'NA' || tx.statusTx === 'CA' || tx.audioQ === 'NA' || tx.videoQ === 'NA');
+            var aUp = String(tx.audioQ || '').trim().toUpperCase();
+            var vUp = String(tx.videoQ || '').trim().toUpperCase();
+            var sUp = String(tx.statusTx || '').trim().toUpperCase();
+            var temNC = (aUp === 'NC' || aUp.indexOf('NC ') === 0 || aUp.indexOf('NC—') === 0 || aUp.indexOf('NC-') === 0 || aUp.indexOf('NÃO CONFORME') !== -1 || aUp.indexOf('NAO CONFORME') !== -1 ||
+                         vUp === 'NC' || vUp.indexOf('NC ') === 0 || vUp.indexOf('NC—') === 0 || vUp.indexOf('NC-') === 0 || vUp.indexOf('NÃO CONFORME') !== -1 || vUp.indexOf('NAO CONFORME') !== -1 ||
+                         sUp === 'NC' || sUp.indexOf('NC ') === 0 || sUp.indexOf('NC—') === 0 || sUp.indexOf('NC-') === 0 || sUp.indexOf('NÃO CONFORME') !== -1 || sUp.indexOf('NAO CONFORME') !== -1);
+            var temCanc = !temNC && (sUp === 'NA' || sUp === 'CA' || sUp.indexOf('CA ') === 0 || sUp.indexOf('CA-') === 0 || aUp === 'NA' || aUp === 'CA' || vUp === 'NA' || vUp === 'CA');
+            var stTx = temNC ? 'nc' : (temCanc ? 'canc' : 'conf');
+            if (temNC) {
+              realNcNesteRel++;
+              if (tx.infra) {
+                var eqNorm = String(tx.infra).trim().toUpperCase();
+                realNcPorEqNesteRel[eqNorm] = (realNcPorEqNesteRel[eqNorm] || 0) + 1;
+              }
+            }
             listaM.push({
               telejornal: cj,
               equipamento: tx.infra || '',
-              status: temNC ? 'nc' : (temCanc ? 'canc' : 'conf')
+              status: stTx
             });
           });
-        }
-        listaM.forEach(function (mItem) {
-          var st = (mItem.status === 'nc') ? 'nc' : ((mItem.status === 'canc') ? 'canc' : 'conf');
-          if (mItem.telejornal) {
-            var tjKey = String(mItem.telejornal).trim().toUpperCase();
-            if (!minTj[tjKey]) minTj[tjKey] = { conf: 0, nc: 0, canc: 0 };
-            minTj[tjKey][st] += 1;
-          }
-          if (mItem.equipamento) {
-            var eqKey = String(mItem.equipamento).trim().toUpperCase();
-            if (!minEq[eqKey]) minEq[eqKey] = { conf: 0, nc: 0, canc: 0 };
-            minEq[eqKey][st] += 1;
-          }
-        });
-      });
-      var alterou = false;
-      if (metrics.telejornal) {
-        Object.keys(minTj).forEach(function (tjKey) {
-          if (metrics.telejornal[tjKey]) {
-            ['conf', 'nc', 'canc'].forEach(function (campo) {
-              if ((metrics.telejornal[tjKey][campo] || 0) < minTj[tjKey][campo]) {
-                metrics.telejornal[tjKey][campo] = minTj[tjKey][campo];
-                alterou = true;
+
+          /* Identifica falsos NCs antigos (quando apenas Observações tinha texto) para migração segura caso o histórico esteja truncado */
+          if (h.id && !migradosMap[h.id]) {
+            var antigoNcTj = 0;
+            var antigoNcPorEq = {};
+            if (Array.isArray(d.metricasContabilizadas) && d.metricasContabilizadas.length > 0) {
+              d.metricasContabilizadas.forEach(function (oldM) {
+                if (oldM && oldM.status === 'nc') {
+                  antigoNcTj++;
+                  if (oldM.equipamento) {
+                    var eqOld = String(oldM.equipamento).trim().toUpperCase();
+                    antigoNcPorEq[eqOld] = (antigoNcPorEq[eqOld] || 0) + 1;
+                  }
+                }
+              });
+            } else {
+              var stRelLow = String(h.status || '').toLowerCase();
+              var statusEraNC = stRelLow.indexOf('não conform') !== -1 || stRelLow.indexOf('nao conform') !== -1;
+              if (statusEraNC && realNcNesteRel === 0) {
+                var txsComObs = d.transmissoes.filter(function (tx) { return tx && tx.falhas && String(tx.falhas).trim(); });
+                antigoNcTj = Math.max(1, txsComObs.length);
+                txsComObs.forEach(function (tx) {
+                  if (tx.infra) {
+                    var eqObs = String(tx.infra).trim().toUpperCase();
+                    antigoNcPorEq[eqObs] = (antigoNcPorEq[eqObs] || 0) + 1;
+                  }
+                });
+              }
+            }
+            var diffTj = Math.max(0, antigoNcTj - realNcNesteRel);
+            if (diffTj > 0) {
+              falsoNcTj[cj] = (falsoNcTj[cj] || 0) + diffTj;
+              novosMigradosIds.push(h.id);
+            }
+            Object.keys(antigoNcPorEq).forEach(function (eqK) {
+              var diffEq = Math.max(0, (antigoNcPorEq[eqK] || 0) - (realNcPorEqNesteRel[eqK] || 0));
+              if (diffEq > 0) {
+                falsoNcEq[eqK] = (falsoNcEq[eqK] || 0) + diffEq;
+                if (novosMigradosIds.indexOf(h.id) === -1) novosMigradosIds.push(h.id);
               }
             });
           }
+        } else if (Array.isArray(d.metricasContabilizadas)) {
+          listaM = d.metricasContabilizadas.slice();
+        }
+
+        listaM.forEach(function (mItem) {
+          var st = (mItem.status === 'nc') ? 'nc' : ((mItem.status === 'canc') ? 'canc' : 'conf');
+          if (mItem.telejornal) addMetricBucket(reaisTj, normChaveJornal(mItem.telejornal), st, 1);
+          if (mItem.equipamento) addMetricBucket(reaisEq, mItem.equipamento, st, 1);
+        });
+      });
+
+      /* 2. Preserva ocorrências manuais criadas diretamente no Dashboard Transmissões (id oc_dash_*) */
+      (Store.ocorrencias || []).forEach(function (oc) {
+        if (!oc || !oc.id || String(oc.id).indexOf('oc_dash_') !== 0) return;
+        if (oc.status === 'lixeira' || idsLixeira.indexOf(oc.id) !== -1) return;
+        var ocPraca = oc.praca || oc.local || 'Juiz de Fora';
+        if ((ocPraca.indexOf('Uber') !== -1) !== isUdi) return;
+        var alvo = (Array.isArray(oc.tags) && oc.tags[1]) ? String(oc.tags[1]).trim() : '';
+        if (!alvo && oc.titulo) {
+          var mTit = String(oc.titulo).match(/^Falha em\s+(.+?)\s*\(/i);
+          if (mTit && mTit[1]) alvo = mTit[1].trim();
+        }
+        if (!alvo) return;
+        var campoOc = (oc.titulo && String(oc.titulo).toLowerCase().indexOf('cancelado') !== -1) ? 'canc' : 'nc';
+        var isPainelTj = oc.cat && String(oc.cat).toLowerCase().indexOf('telejornal') !== -1;
+        if (isPainelTj) {
+          addMetricBucket(reaisTj, normChaveJornal(alvo), campoOc, 1);
+        } else {
+          addMetricBucket(reaisEq, alvo, campoOc, 1);
+        }
+      });
+
+      /* 3. Reconcilia preservando o total de transmissões (nunca exclui nem zera dados reais) */
+      var historicoCompletoSincronizado = (Store._historicoSyncConcluido === true && !Store._historicoSyncTruncado && qtdRelatoriosCTRS > 0);
+      var alterou = false;
+
+      function reconciliarGrupo(grupoAtual, reaisMap, falsoNcMap, criarSeAusente) {
+        if (!grupoAtual) return;
+        var upperToOrig = {};
+        Object.keys(grupoAtual).forEach(function (origK) {
+          upperToOrig[String(origK).trim().toUpperCase()] = origK;
+        });
+
+        var todasChavesUp = {};
+        Object.keys(reaisMap).forEach(function (k) { todasChavesUp[k] = true; });
+        Object.keys(falsoNcMap).forEach(function (k) { todasChavesUp[k] = true; });
+
+        Object.keys(todasChavesUp).forEach(function (kUp) {
+          var real = reaisMap[kUp] || { conf: 0, nc: 0, canc: 0 };
+          var totalReal = (real.conf || 0) + (real.nc || 0) + (real.canc || 0);
+          var origKey = upperToOrig[kUp];
+          if (!origKey) {
+            if (!criarSeAusente) return;
+            origKey = kUp;
+            grupoAtual[origKey] = { conf: 0, nc: 0, canc: 0 };
+            upperToOrig[kUp] = origKey;
+            alterou = true;
+          }
+          var atual = grupoAtual[origKey];
+          var curConf = Number(atual.conf || 0);
+          var curNc   = Number(atual.nc || 0);
+          var curCanc = Number(atual.canc || 0);
+          var totalAtual = curConf + curNc + curCanc;
+
+          var novoConf = curConf;
+          var novoNc   = curNc;
+          var novoCanc = Math.max(curCanc, real.canc || 0);
+
+          if (historicoCompletoSincronizado && totalReal > 0) {
+            /* Histórico completo em memória: nc reflete exatamente os NCs reais e excesso antigo vira Conforme, mantendo o total */
+            novoNc = real.nc || 0;
+            var totalPreservado = Math.max(totalAtual, totalReal);
+            novoConf = Math.max(real.conf || 0, totalPreservado - novoNc - novoCanc);
+          } else {
+            /* Histórico parcial ou ainda carregando: garante pisos reais e converte apenas os falsos NCs identificados */
+            novoConf = Math.max(curConf, real.conf || 0);
+            novoNc   = Math.max(curNc, real.nc || 0);
+            var qtdFalso = falsoNcMap[kUp] || 0;
+            if (qtdFalso > 0 && novoNc > (real.nc || 0)) {
+              var transferir = Math.min(novoNc - (real.nc || 0), qtdFalso);
+              novoNc -= transferir;
+              novoConf += transferir;
+            }
+          }
+
+          if (atual.conf !== novoConf || atual.nc !== novoNc || atual.canc !== novoCanc) {
+            atual.conf = novoConf;
+            atual.nc   = novoNc;
+            atual.canc = novoCanc;
+            alterou = true;
+          }
         });
       }
-      if (metrics.equipamento) {
-        Object.keys(minEq).forEach(function (eqKey) {
-          if (!metrics.equipamento[eqKey]) {
-            metrics.equipamento[eqKey] = { conf: 0, nc: 0, canc: 0 };
-          }
-          ['conf', 'nc', 'canc'].forEach(function (campo) {
-            if ((metrics.equipamento[eqKey][campo] || 0) < minEq[eqKey][campo]) {
-              metrics.equipamento[eqKey][campo] = minEq[eqKey][campo];
-              alterou = true;
-            }
-          });
-        });
+
+      reconciliarGrupo(metrics.telejornal, reaisTj, falsoNcTj, false);
+      reconciliarGrupo(metrics.equipamento, reaisEq, falsoNcEq, true);
+
+      if (novosMigradosIds.length > 0 && alterou) {
+        novosMigradosIds.forEach(function (idMig) { migradosMap[idMig] = true; });
+        Storage.setJSON(migradosKey, migradosMap);
       }
       if (alterou) {
         salvarDashboardMetricsStore();
@@ -12502,6 +13143,10 @@
       if (barCancEq) barCancEq.style.height = eqTotal > 0 ? Math.max(eqPctCanc * 0.85, 4) + '%' : '4px';
     }
     window.renderResumoTransmissoesGerais = renderResumoTransmissoesGerais;
+
+    if (app.EventBus && typeof app.EventBus.on === 'function') {
+      app.EventBus.on('historico:synced', reconciliarMetricasComHistoricoCTRS);
+    }
   });
 })(window, document, window.TVApp);
 (function (window, document, TVApp) {

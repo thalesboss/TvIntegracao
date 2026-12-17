@@ -146,8 +146,8 @@
       var d = extrairDadosCTRSDeItemHistorico(hist);
       if (!d) return;
       var delta = direcao < 0 ? -1 : 1;
-      var listaMet = Array.isArray(d.metricasContabilizadas) ? d.metricasContabilizadas : [];
-      if (listaMet.length === 0 && Array.isArray(d.transmissoes)) {
+      var listaMet = [];
+      if (Array.isArray(d.transmissoes) && d.transmissoes.length > 0) {
         var tipoUp = (d.chaveJornal || d.tipo || 'INTEGRAÇÃO NOTÍCIA').toUpperCase();
         var cj = 'INTEGRAÇÃO NOTÍCIA';
         if (tipoUp.indexOf('NOTÍCIA') !== -1 || tipoUp.indexOf('NOTICIA') !== -1 || tipoUp === 'IN') cj = 'INTEGRAÇÃO NOTÍCIA';
@@ -157,14 +157,21 @@
         else cj = tipoUp;
         d.transmissoes.forEach(function (tx) {
           if (!tx) return;
-          var temNC = (tx.audioQ === 'NC' || tx.videoQ === 'NC' || tx.statusTx === 'NC');
-          var temCanc = !temNC && (tx.statusTx === 'NA' || tx.statusTx === 'CA' || tx.audioQ === 'NA' || tx.videoQ === 'NA');
+          var aUp = String(tx.audioQ || '').trim().toUpperCase();
+          var vUp = String(tx.videoQ || '').trim().toUpperCase();
+          var sUp = String(tx.statusTx || '').trim().toUpperCase();
+          var temNC = (aUp === 'NC' || aUp.indexOf('NC ') === 0 || aUp.indexOf('NÃO CONFORME') !== -1 ||
+                       vUp === 'NC' || vUp.indexOf('NC ') === 0 || vUp.indexOf('NÃO CONFORME') !== -1 ||
+                       sUp === 'NC' || sUp.indexOf('NC ') === 0 || sUp.indexOf('NÃO CONFORME') !== -1);
+          var temCanc = !temNC && (sUp === 'NA' || sUp === 'CA' || sUp.indexOf('CA ') === 0 || aUp === 'NA' || aUp === 'CA' || vUp === 'NA' || vUp === 'CA');
           listaMet.push({
             telejornal: cj,
             equipamento: tx.infra || '',
             status: temNC ? 'nc' : (temCanc ? 'canc' : 'conf')
           });
         });
+      } else if (Array.isArray(d.metricasContabilizadas)) {
+        listaMet = d.metricasContabilizadas.slice();
       }
       if (listaMet.length === 0) return;
       listaMet.forEach(function (m) {
