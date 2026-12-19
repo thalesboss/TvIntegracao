@@ -167,14 +167,18 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+  transition: transform 0.24s var(--ease-apple), box-shadow 0.24s var(--ease-apple), border-color 0.2s var(--ease-apple);
+  contain: layout style;
   cursor: pointer;
   position: relative;
 }
 .eq-card:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-lg);
+  transform: translate3d(0, -3px, 0);
+  box-shadow: 0 14px 30px -8px rgba(15, 23, 42, 0.11), 0 3px 8px rgba(15, 23, 42, 0.04);
   border-color: rgba(0, 113, 227, 0.28);
+}
+.eq-card:active {
+  transform: translate3d(0, 0, 0) scale(0.986);
 }
 .eq-card-top-bar {
   height: 3px;

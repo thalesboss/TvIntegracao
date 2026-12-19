@@ -2215,10 +2215,20 @@
     function labelStatusEquipamentoPassagem(st) {
       var s = String(st || '').toLowerCase();
       if (s === 'fora_do_ar' || s === 'indisponivel') return 'Fora do Ar';
+      if (s === 'atencao') return 'Com Ocorrência';
+      if (s === 'observacao') return 'Em Observação';
       if (s === 'manutencao' || s === 'em_manutencao') return 'Em Manutenção';
       if (s === 'rma') return 'Em RMA / Assistência';
-      if (s === 'emprestado' || s === 'em_campo') return 'Em Campo / Emprestado';
+      if (s === 'externa' || s === 'emprestado' || s === 'em_campo') return 'Em Externa (Check-out)';
       return st || 'Atenção';
+    }
+
+    function obterTimestampResolucaoPassagem(oc) {
+      if (!oc) return 0;
+      return obterTimestampItemPassagem(
+        (oc.resolucao && (oc.resolucao.data || oc.resolucao.resolvidoEm)) ||
+        oc.ultimaEdicaoEm || oc.atualizadoEm || oc.criado
+      );
     }
 
     function coletarDadosPassagemPlantao() {
@@ -2241,14 +2251,9 @@
 
       var resolvidas = todasOc.filter(function (oc) {
         if (!oc || oc.status !== 'resolvida' || !pertencePracaPassagem(oc.praca, praca)) return false;
-        var tsRes = obterTimestampItemPassagem(
-          (oc.resolucao && (oc.resolucao.resolvidoEm || oc.resolucao.data)) || oc.atualizadoEm || oc.criado
-        );
-        return tsRes >= corteMs;
+        return obterTimestampResolucaoPassagem(oc) >= corteMs;
       }).sort(function (a, b) {
-        var ta = obterTimestampItemPassagem((a.resolucao && a.resolucao.resolvidoEm) || a.criado);
-        var tb = obterTimestampItemPassagem((b.resolucao && b.resolucao.resolvidoEm) || b.criado);
-        return tb - ta;
+        return obterTimestampResolucaoPassagem(b) - obterTimestampResolucaoPassagem(a);
       });
 
       var emObservacao = todasOc.filter(function (oc) {
@@ -2261,10 +2266,34 @@
       });
 
       var eqTodos = Array.isArray(app.Store.catalogoEquipamentos) ? app.Store.catalogoEquipamentos : [];
-      var eqAtencao = eqTodos.filter(function (eq) {
-        if (!eq || !pertencePracaPassagem(eq.praca, praca)) return false;
+      var eqComOcAberta = {};
+      var eqComOcObs = {};
+      abertas.forEach(function (oc) {
+        if (oc.equipamento_id) eqComOcAberta['id:' + oc.equipamento_id] = true;
+        if (oc.equipamento) eqComOcAberta['nm:' + String(oc.equipamento).trim().toUpperCase()] = true;
+      });
+      emObservacao.forEach(function (oc) {
+        if (oc.equipamento_id) eqComOcObs['id:' + oc.equipamento_id] = true;
+        if (oc.equipamento) eqComOcObs['nm:' + String(oc.equipamento).trim().toUpperCase()] = true;
+      });
+
+      var eqAtencao = [];
+      eqTodos.forEach(function (eq) {
+        if (!eq || !pertencePracaPassagem(eq.praca, praca)) return;
         var st = String(eq.status_operacional || 'operacional').toLowerCase();
-        return st !== 'operacional' && st !== 'reserva' && st !== 'ativo';
+        /* Ignora itens na lixeira, baixados e reservas/backups inativos */
+        if (st === 'lixeira' || st === 'baixado' || st === 'backup' || st === 'reserva') return;
+        var temOcAberta = Boolean((eq.id && eqComOcAberta['id:' + eq.id]) || (eq.nome && eqComOcAberta['nm:' + String(eq.nome).trim().toUpperCase()]));
+        var temOcObs = Boolean((eq.id && eqComOcObs['id:' + eq.id]) || (eq.nome && eqComOcObs['nm:' + String(eq.nome).trim().toUpperCase()]));
+        var emExterna = Boolean(eq.custodia_atual && eq.custodia_atual.responsavel);
+        var stEfetivo = st;
+        if (st === 'operacional' || st === 'ativo') {
+          if (temOcAberta) stEfetivo = 'atencao';
+          else if (emExterna) stEfetivo = 'externa';
+          else if (temOcObs) stEfetivo = 'observacao';
+          else return;
+        }
+        eqAtencao.push(Object.assign({}, eq, { _statusEfetivoPassagem: stEfetivo }));
       });
 
       var recadoEl = document.getElementById('pp-recado-manual');
@@ -2307,13 +2336,14 @@
         var ckBg  = d.checklistPendentes.length > 0 ? '#FFFBEB' : '#F1F5F9';
         var eqCor = d.eqAtencao.length > 0 ? '#C2410C' : '#475569';
         var eqBg  = d.eqAtencao.length > 0 ? '#FFF7ED' : '#F1F5F9';
+        var critLbl = d.abertasCriticas > 0 ? (' · ' + d.abertasCriticas + (d.abertasCriticas === 1 ? ' crítica' : ' críticas')) : '';
         kpiEl.innerHTML =
           '<div class="pp-kpi-card">' +
             '<div class="pp-kpi-top">' +
               '<div class="pp-kpi-num" style="color:' + abCor + ';">' + d.abertas.length + '</div>' +
               '<div class="pp-kpi-ico" style="background:' + abBg + ';color:' + abCor + ';"><i data-lucide="alert-circle" style="width:14px;height:14px;"></i></div>' +
             '</div>' +
-            '<div class="pp-kpi-lbl">Ocorrências Abertas' + (d.abertasCriticas > 0 ? (' · ' + d.abertasCriticas + ' crítica') : '') + '</div>' +
+            '<div class="pp-kpi-lbl">Ocorrências Abertas' + critLbl + '</div>' +
           '</div>' +
           '<div class="pp-kpi-card">' +
             '<div class="pp-kpi-top">' +
@@ -2387,7 +2417,8 @@
         var htmlResolvidas = d.resolvidas.length === 0
           ? '<div style="font-size:12px;color:var(--muted);padding:2px 2px;">Nenhuma ocorrência resolvida nas últimas ' + d.janelaHoras + 'h.</div>'
           : d.resolvidas.slice(0, 12).map(function (oc) {
-              var resTxt = (oc.resolucao && oc.resolucao.descricao) ? String(oc.resolucao.descricao).trim() : '';
+              var resTxtRaw = (oc.resolucao && (oc.resolucao.descRes || oc.resolucao.descricao)) || '';
+              var resTxt = Markers.strip(resTxtRaw).trim();
               var por = (oc.resolucao && oc.resolucao.resolvidoPor) || oc.resp || 'Equipe';
               return (
                 '<div class="pp-item-row" style="--pp-accent:#22C55E;">' +
@@ -2421,7 +2452,7 @@
                 '<div class="pp-item-row" style="--pp-accent:#EA580C;">' +
                   '<div class="pp-item-head">' +
                     '<div class="pp-item-title">' + escapeHTML(eq.nome || 'Equipamento') + '</div>' +
-                    '<span class="pp-item-pill" style="background:#FFEDD5;color:#C2410C;">' + escapeHTML(labelStatusEquipamentoPassagem(eq.status_operacional)) + '</span>' +
+                    '<span class="pp-item-pill" style="background:#FFEDD5;color:#C2410C;">' + escapeHTML(labelStatusEquipamentoPassagem(eq._statusEfetivoPassagem || eq.status_operacional)) + '</span>' +
                   '</div>' +
                   '<div class="pp-item-meta">' + escapeHTML(eq.setor_local || eq.categoria || 'Equipamento técnico') + '</div>' +
                   (eq.obs_tecnicas ? '<div class="pp-item-desc">' + escapeHTML(String(eq.obs_tecnicas).trim()) + '</div>' : '') +
@@ -2500,7 +2531,7 @@
         linhas.push('• Todos os equipamentos operacionais.');
       } else {
         d.eqAtencao.forEach(function (eq) {
-          linhas.push('• ' + (eq.nome || 'Equipamento') + ' — ' + labelStatusEquipamentoPassagem(eq.status_operacional) + (eq.setor_local ? (' (' + eq.setor_local + ')') : ''));
+          linhas.push('• ' + (eq.nome || 'Equipamento') + ' — ' + labelStatusEquipamentoPassagem(eq._statusEfetivoPassagem || eq.status_operacional) + (eq.setor_local ? (' (' + eq.setor_local + ')') : ''));
         });
       }
       linhas.push('');
@@ -2568,7 +2599,7 @@
       var secEq = d.eqAtencao.length === 0
         ? '<p class="ok">Todos os equipamentos cadastrados estão operacionais.</p>'
         : d.eqAtencao.map(function (eq) {
-            return '<div class="item"><strong>' + escapeHTML(eq.nome || 'Equipamento') + '</strong> — <span class="badge-warn">' + escapeHTML(labelStatusEquipamentoPassagem(eq.status_operacional)) + '</span><div class="meta">' + escapeHTML(eq.setor_local || eq.categoria || '') + (eq.obs_tecnicas ? (' · ' + escapeHTML(eq.obs_tecnicas)) : '') + '</div></div>';
+            return '<div class="item"><strong>' + escapeHTML(eq.nome || 'Equipamento') + '</strong> — <span class="badge-warn">' + escapeHTML(labelStatusEquipamentoPassagem(eq._statusEfetivoPassagem || eq.status_operacional)) + '</span><div class="meta">' + escapeHTML(eq.setor_local || eq.categoria || '') + (eq.obs_tecnicas ? (' · ' + escapeHTML(eq.obs_tecnicas)) : '') + '</div></div>';
           }).join('');
       var secCheck = d.checklistPendentes.length === 0
         ? '<p class="ok">Todas as rotinas do checklist estão concluídas.</p>'
@@ -2577,7 +2608,8 @@
         ? '<p class="muted">Nenhuma ocorrência resolvida nas últimas ' + d.janelaHoras + 'h.</p>'
         : d.resolvidas.map(function (oc) {
             var por = (oc.resolucao && oc.resolucao.resolvidoPor) || oc.resp || 'Equipe';
-            var resDesc = (oc.resolucao && oc.resolucao.descricao) ? String(oc.resolucao.descricao).trim() : '';
+            var resDescRaw = (oc.resolucao && (oc.resolucao.descRes || oc.resolucao.descricao)) || '';
+            var resDesc = Markers.strip(resDescRaw).trim();
             return '<div class="item"><strong>✓ ' + escapeHTML(oc.titulo || 'Ocorrência') + '</strong><div class="meta">Resolvido por: ' + escapeHTML(por) + '</div>' + (resDesc ? '<div class="desc">' + escapeHTML(resDesc) + '</div>' : '') + '</div>';
           }).join('');
 
@@ -4211,7 +4243,7 @@
 
       if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'equipamentos') {
         (Array.isArray(app.Store.catalogoEquipamentos) ? app.Store.catalogoEquipamentos : []).forEach(function (eq) {
-          if (!eq || !eq.id) return;
+          if (!eq || !eq.id || String(eq.status_operacional || '').toLowerCase() === 'lixeira') return;
           var extra = [eq.codigo_patrimonio, eq.numero_serie, eq.fabricante_modelo, eq.setor_local, eq.categoria, eq.praca, (eq.tags || []).join(' '), eq.obs_tecnicas].join(' ');
           var score = pontuar(eq.nome || '', extra);
           if (score > 0) {
@@ -4233,7 +4265,7 @@
 
       if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'ocorrencias') {
         (Array.isArray(app.Store.ocorrencias) ? app.Store.ocorrencias : []).forEach(function (oc) {
-          if (!oc || !oc.id) return;
+          if (!oc || !oc.id || oc.status === 'lixeira') return;
           var extra = [oc.desc, oc.local, oc.resp, oc.prio, oc.status, oc.praca, oc.equipamento].join(' ');
           var score = pontuar(oc.titulo || '', extra);
           if (score > 0) {
@@ -4256,11 +4288,18 @@
 
       if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'historico') {
         (Array.isArray(app.Store.historicoSeedData) ? app.Store.historicoSeedData : []).forEach(function (h) {
-          if (!h || !h.id) return;
-          var extra = [h.autor, h.categoria, h.data, h.praca, h.resumo, h.subtitulo].join(' ');
+          if (!h || !h.id || h.status === 'lixeira') return;
+          var autorHist = h.criadoPor || h.resolvidoPor || h.autor || '';
+          var dataRaw = h.dataCriacao || h.dataResolucao || h.data || '';
+          var dataFmt = (app.Utils && typeof app.Utils.formatarDataHoraBR === 'function')
+            ? app.Utils.formatarDataHoraBR(dataRaw, dataRaw)
+            : dataRaw;
+          var descCriLimpa = app.Markers ? app.Markers.strip(h.descCriacao || '') : (h.descCriacao || '');
+          var descResLimpa = app.Markers ? app.Markers.strip(h.descResolucao || '') : (h.descResolucao || '');
+          var extra = [autorHist, h.categoria, h.subtipo, h.equipamento, dataRaw, dataFmt, h.praca, h.local, descCriLimpa, descResLimpa, h.resumo, h.subtitulo].join(' ');
           var score = pontuar(h.titulo || '', extra);
           if (score > 0) {
-            if (daPraca(h.praca)) score += 10;
+            if (daPraca(h.praca || h.local)) score += 10;
             lista.push({
               cat: 'historico',
               id: String(h.id),
@@ -4268,9 +4307,9 @@
               ico: 'clock',
               icoBg: '#F1F5F9',
               icoColor: '#334155',
-              badge: h.categoria || 'Histórico',
+              badge: h.subtipo || h.categoria || 'Histórico',
               titulo: h.titulo || 'Registro',
-              sub: [h.data, h.autor, h.praca].filter(Boolean).join(' · ')
+              sub: [dataFmt, autorHist, h.praca || h.local].filter(Boolean).join(' · ')
             });
           }
         });
@@ -4346,6 +4385,21 @@
     }
     window.executarBuscaGlobal = executarBuscaGlobal;
 
+    function atualizarItemAtivoBuscaGlobal() {
+      var resEl = document.getElementById('busca-global-resultados');
+      if (!resEl) return;
+      var botoes = resEl.querySelectorAll('.cmdk-item');
+      var ativoEl = null;
+      for (var i = 0; i < botoes.length; i++) {
+        var ehAtivo = (i === _buscaGlobalIndiceAtivo);
+        botoes[i].classList.toggle('active', ehAtivo);
+        if (ehAtivo) ativoEl = botoes[i];
+      }
+      if (ativoEl && ativoEl.scrollIntoView) {
+        ativoEl.scrollIntoView({ block: 'nearest' });
+      }
+    }
+
     function selecionarResultadoBuscaGlobal(idx) {
       var it = _buscaGlobalResultadosAtuais[idx];
       if (!it) return;
@@ -4385,7 +4439,6 @@
         return;
       }
       if (!isPopupAberto('popup-busca-global')) return;
-      var ov = document.getElementById('popup-busca-global');
       if (e.key === 'Escape') {
         e.preventDefault();
         fecharBuscaGlobal();
@@ -4393,17 +4446,13 @@
         e.preventDefault();
         if (_buscaGlobalResultadosAtuais.length > 0) {
           _buscaGlobalIndiceAtivo = (_buscaGlobalIndiceAtivo + 1) % _buscaGlobalResultadosAtuais.length;
-          executarBuscaGlobal();
-          var actD = ov && ov.querySelector('.cmdk-item.active');
-          if (actD && actD.scrollIntoView) actD.scrollIntoView({ block: 'nearest' });
+          atualizarItemAtivoBuscaGlobal();
         }
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         if (_buscaGlobalResultadosAtuais.length > 0) {
           _buscaGlobalIndiceAtivo = (_buscaGlobalIndiceAtivo - 1 + _buscaGlobalResultadosAtuais.length) % _buscaGlobalResultadosAtuais.length;
-          executarBuscaGlobal();
-          var actU = ov && ov.querySelector('.cmdk-item.active');
-          if (actU && actU.scrollIntoView) actU.scrollIntoView({ block: 'nearest' });
+          atualizarItemAtivoBuscaGlobal();
         }
       } else if (e.key === 'Enter') {
         var ativoEl = document.activeElement;
@@ -4411,14 +4460,6 @@
           e.preventDefault();
           selecionarResultadoBuscaGlobal(_buscaGlobalIndiceAtivo);
         }
-      }
-    });
-
-    /* Fecha busca global ao clicar fora do card */
-    document.addEventListener('click', function (e) {
-      var ov = document.getElementById('popup-busca-global');
-      if (ov && e.target === ov && isPopupAberto('popup-busca-global')) {
-        fecharBuscaGlobal();
       }
     });
 
@@ -10927,12 +10968,29 @@
 
     /* ─── Segurança da Conta: Alterar Própria Senha, Reset & Gestão de Operadores (TI/ADM e Gestor) ─── */
     var _operadoresAdminCarregados = false;
+    var _operadoresAdminEmailDono = '';
     var _listaOperadoresAdmin = [];
+
+    function limparCacheOperadoresAdmin() {
+      _operadoresAdminCarregados = false;
+      _operadoresAdminEmailDono = '';
+      _listaOperadoresAdmin = [];
+      var tbody = document.getElementById('cfg-op-tbody');
+      if (tbody) tbody.innerHTML = '';
+      var sel = document.getElementById('cfg-admin-reset-select');
+      if (sel) sel.innerHTML = '<option value="">Selecione um operador...</option>';
+      var wrap = document.getElementById('cfg-op-form-wrap');
+      if (wrap) wrap.style.display = 'none';
+    }
 
     function atualizarUISegurancaConfig() {
       var adminWrap = document.getElementById('cfg-admin-reset-wrap');
       var gestaoCard = document.getElementById('cfg-card-gestao-operadores');
       var ehAdmin = Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], '', true);
+      var emailSessao = Session.getUserEmail().toLowerCase();
+      if (!ehAdmin || (_operadoresAdminEmailDono && _operadoresAdminEmailDono !== emailSessao)) {
+        limparCacheOperadoresAdmin();
+      }
       if (adminWrap) adminWrap.style.display = ehAdmin ? 'block' : 'none';
       if (gestaoCard) gestaoCard.style.display = ehAdmin ? 'block' : 'none';
       if (ehAdmin && !_operadoresAdminCarregados) {
@@ -10966,7 +11024,14 @@
 
     async function carregarGestaoOperadoresConfig(forcar) {
       var ehAdmin = Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], '', true);
-      if (!ehAdmin) return;
+      if (!ehAdmin) {
+        limparCacheOperadoresAdmin();
+        return;
+      }
+      var emailSessao = Session.getUserEmail().toLowerCase();
+      if (_operadoresAdminEmailDono && _operadoresAdminEmailDono !== emailSessao) {
+        limparCacheOperadoresAdmin();
+      }
       if (_operadoresAdminCarregados && !forcar) {
         renderTabelaGestaoOperadores();
         return;
@@ -10997,6 +11062,7 @@
           return;
         }
         _operadoresAdminCarregados = true;
+        _operadoresAdminEmailDono = emailSessao;
         _listaOperadoresAdmin = res.data.slice();
         preencherSelectResetOperadoresAdmin(_listaOperadoresAdmin);
         renderTabelaGestaoOperadores();

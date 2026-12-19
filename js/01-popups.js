@@ -7,6 +7,11 @@
   function abrirPopup(id) {
     var el = document.getElementById(id);
     if (el) {
+      if (el._closeTimer) {
+        clearTimeout(el._closeTimer);
+        el._closeTimer = null;
+      }
+      el.classList.remove('is-closing');
       if (id !== 'popup-quicklook') {
         _popupZCounter = (_popupZCounter >= 8900) ? 901 : (_popupZCounter + 1);
         el.style.zIndex = String(_popupZCounter);
@@ -27,16 +32,36 @@
     }
   }
 
-  function fecharPopup(id) {
+  function finalizarFechamentoPopup(el, id) {
+    if (!el) return;
+    el._closeTimer = null;
+    el.classList.remove('is-closing');
+    el.setAttribute('hidden', '');
+    el.style.setProperty('display', 'none', 'important');
+    el.style.pointerEvents = 'none';
+    if (id !== 'popup-quicklook') el.style.zIndex = '';
+    var abertos = document.querySelectorAll('.overlay:not([hidden]):not(.is-closing)');
+    if (!abertos || abertos.length === 0) _popupZCounter = 900;
+  }
+
+  function fecharPopup(id, imediato) {
     var el = document.getElementById(id);
     if (el) {
-      el.setAttribute('hidden', '');
-      el.style.setProperty('display', 'none', 'important');
-      el.style.pointerEvents = 'none';
-      if (id !== 'popup-quicklook') el.style.zIndex = '';
+      if (el._closeTimer) {
+        clearTimeout(el._closeTimer);
+        el._closeTimer = null;
+      }
+      var jaOculto = el.hidden || el.style.display === 'none';
+      if (imediato || jaOculto) {
+        finalizarFechamentoPopup(el, id);
+      } else {
+        el.classList.add('is-closing');
+        el.style.pointerEvents = 'none';
+        el._closeTimer = setTimeout(function () {
+          finalizarFechamentoPopup(el, id);
+        }, 165);
+      }
     }
-    var abertos = document.querySelectorAll('.overlay:not([hidden])');
-    if (!abertos || abertos.length === 0) _popupZCounter = 900;
     if (TVApp && TVApp.EventBus) {
       TVApp.EventBus.emit('popup:closed', { id: id });
     }

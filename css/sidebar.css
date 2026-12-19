@@ -1,16 +1,16 @@
 .sidebar {
   width: 224px;
   flex-shrink: 0;
-  background: rgba(248, 249, 251, 0.88);
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  background: rgba(248, 249, 251, 0.90);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
   border-right: 1px solid rgba(0, 0, 0, 0.08);
-  box-shadow: 12px 0 36px -4px rgba(0, 0, 0, 0.07), 3px 0 10px rgba(0, 0, 0, 0.03);
+  box-shadow: 10px 0 30px -6px rgba(0, 0, 0, 0.06), 2px 0 8px rgba(0, 0, 0, 0.025);
   display: flex;
   flex-direction: column;
   position: relative;
   z-index: 60;
-  transition: all 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: width 0.26s var(--ease-apple), transform 0.26s var(--ease-apple);
 }
 .s-nav {
   flex: 1;
@@ -38,9 +38,12 @@
   font-weight: 500;
   color: var(--txt2);
   cursor: pointer;
-  transition: all 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: background-color 0.18s var(--ease-apple), color 0.16s var(--ease-apple), transform 0.18s var(--ease-spring), box-shadow 0.2s var(--ease-apple);
   user-select: none;
   border: 1px solid transparent;
+}
+.s-btn:active {
+  transform: scale(0.976);
 }
 .s-btn .lucide,
 .s-btn i {

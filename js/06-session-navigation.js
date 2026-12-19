@@ -403,6 +403,7 @@
         if (typeof window.renderCatalogoEquipamentos === 'function') try { window.renderCatalogoEquipamentos(); } catch (e) {}
         if (typeof window.sincronizarEquipamentosPostgreSQL === 'function') try { window.sincronizarEquipamentosPostgreSQL(); } catch (e) {}
       }
+      verificarDicaBuscaGlobal(name);
     }
     window.irPara = irPara;
 
@@ -665,17 +666,11 @@
     });
 
     document.addEventListener('pointermove', function (e) {
-      var agora = Date.now();
-      if (agora - _lqglLastUpdate >= 250) {
-        _lqglLastUpdate = agora;
-        atualizarLuzEspecularLiquidGL();
-      }
-      if (_activeDragPills) {
-        var elUnder = document.elementFromPoint(e.clientX, e.clientY);
-        var pillOver = elUnder && elUnder.closest ? elUnder.closest('.pill') : null;
-        if (pillOver && _activeDragPills.contains(pillOver) && !pillOver.classList.contains('on')) {
-          pillOver.click();
-        }
+      if (!_activeDragPills) return;
+      var elUnder = document.elementFromPoint(e.clientX, e.clientY);
+      var pillOver = elUnder && elUnder.closest ? elUnder.closest('.pill') : null;
+      if (pillOver && _activeDragPills.contains(pillOver) && !pillOver.classList.contains('on')) {
+        pillOver.click();
       }
     }, { passive: true });
 
@@ -711,5 +706,367 @@
       atualizarLuzEspecularLiquidGL();
       atualizarTodosGlidersPills(false);
     }, 80);
+
+    /* ─── Busca Global Rápida (Ctrl + K) + Dica Educativa Espaçada ─── */
+    var DICA_CTRLK_KEY = 'tv_dica_ctrl_k_v1';
+    var DICA_CTRLK_INTERVALO_MS = 7 * 24 * 60 * 60 * 1000; // 7 dias entre lembretes
+    var DICA_CTRLK_MAX_EXIBICOES = 3;
+    var ABAS_DICA_CTRLK = ['equipamentos', 'dashboard', 'historico', 'orcamento'];
+    var _dicaCtrlKMostradaSessao = false;
+    var _dicaCtrlKTimer = null;
+    var _buscaGlobalCatAtiva = 'todos';
+    var _buscaGlobalResultadosAtuais = [];
+    var _buscaGlobalIndiceAtivo = 0;
+
+    function isPopupAberto(id) {
+      var el = document.getElementById(id);
+      return Boolean(el && !el.hidden && el.style.display !== 'none' && !el.classList.contains('is-closing'));
+    }
+
+    function lerEstadoDicaCtrlK() {
+      var st = Storage.getJSON(DICA_CTRLK_KEY, null);
+      if (!st || typeof st !== 'object') {
+        return { usado: false, exibicoes: 0, ultimaExibicao: 0 };
+      }
+      return {
+        usado: Boolean(st.usado),
+        exibicoes: Number(st.exibicoes || 0),
+        ultimaExibicao: Number(st.ultimaExibicao || 0)
+      };
+    }
+
+    function marcarBuscaGlobalComoUsada() {
+      var st = lerEstadoDicaCtrlK();
+      if (!st.usado) {
+        st.usado = true;
+        Storage.setJSON(DICA_CTRLK_KEY, st);
+      }
+    }
+
+    function verificarDicaBuscaGlobal(pageName) {
+      var pagina = String(pageName || '').toLowerCase();
+      if (ABAS_DICA_CTRLK.indexOf(pagina) === -1) return;
+      if (_dicaCtrlKMostradaSessao || _dicaCtrlKTimer) return;
+      if (isPopupAberto('popup-identificacao-operador')) return;
+
+      var st = lerEstadoDicaCtrlK();
+      if (st.usado || st.exibicoes >= DICA_CTRLK_MAX_EXIBICOES) return;
+      var agora = Date.now();
+      if (st.exibicoes > 0 && (agora - st.ultimaExibicao) < DICA_CTRLK_INTERVALO_MS) return;
+
+      _dicaCtrlKTimer = setTimeout(function () {
+        _dicaCtrlKTimer = null;
+        if (isPopupAberto('popup-identificacao-operador')) return;
+        var stAtual = lerEstadoDicaCtrlK();
+        if (stAtual.usado || _dicaCtrlKMostradaSessao) return;
+        _dicaCtrlKMostradaSessao = true;
+        stAtual.exibicoes = (stAtual.exibicoes || 0) + 1;
+        stAtual.ultimaExibicao = Date.now();
+        Storage.setJSON(DICA_CTRLK_KEY, stAtual);
+        var msg = (pagina === 'equipamentos')
+          ? 'Pressione Ctrl + K a qualquer momento para pesquisar equipamentos, ocorrências, histórico e orçamento em segundos!'
+          : 'Dica: pressione Ctrl + K (ou clique em "Buscar" no topo) para encontrar equipamentos, ocorrências e relatórios rapidamente.';
+        if (typeof window.mostrarToast === 'function') {
+          window.mostrarToast('Busca Rápida disponível (Ctrl + K)', msg, 'info');
+        }
+      }, 1400);
+    }
+    window.verificarDicaBuscaGlobal = verificarDicaBuscaGlobal;
+
+    function normalizarTextoBusca(str) {
+      return String(str || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function abrirBuscaGlobal(origem) {
+      if (isPopupAberto('popup-identificacao-operador')) return;
+      marcarBuscaGlobalComoUsada();
+      if (typeof window.abrirPopup === 'function') {
+        window.abrirPopup('popup-busca-global');
+      }
+      var input = document.getElementById('busca-global-input');
+      if (input) {
+        input.value = '';
+        setTimeout(function () { input.focus(); }, 40);
+      }
+      _buscaGlobalIndiceAtivo = 0;
+      executarBuscaGlobal();
+      if (app.UI) app.UI.refreshIcons(document.getElementById('popup-busca-global'));
+    }
+    window.abrirBuscaGlobal = abrirBuscaGlobal;
+
+    function fecharBuscaGlobal() {
+      if (typeof window.fecharPopup === 'function') {
+        window.fecharPopup('popup-busca-global');
+      }
+    }
+    window.fecharBuscaGlobal = fecharBuscaGlobal;
+
+    function definirFiltroBuscaGlobal(cat, btnEl) {
+      _buscaGlobalCatAtiva = cat || 'todos';
+      var wrap = document.getElementById('busca-global-filtros');
+      if (wrap) {
+        wrap.querySelectorAll('.cmdk-chip').forEach(function (b) {
+          b.classList.toggle('on', b.getAttribute('data-cat') === _buscaGlobalCatAtiva);
+        });
+      }
+      _buscaGlobalIndiceAtivo = 0;
+      executarBuscaGlobal();
+      var input = document.getElementById('busca-global-input');
+      if (input) input.focus();
+    }
+    window.definirFiltroBuscaGlobal = definirFiltroBuscaGlobal;
+
+    function coletarItensBuscaGlobal(termoNorm) {
+      var pracaAtiva = getPracaAtual();
+      var isUdi = pracaAtiva.indexOf('Uber') !== -1;
+      var daPraca = function (p) {
+        var s = String(p || '').trim();
+        return isUdi ? (s.indexOf('Uber') !== -1) : (!s || s.indexOf('Juiz') !== -1);
+      };
+      var lista = [];
+
+      function pontuar(titulo, extra) {
+        if (!termoNorm) return 1;
+        var tNorm = normalizarTextoBusca(titulo);
+        var eNorm = normalizarTextoBusca(extra);
+        if (tNorm === termoNorm) return 100;
+        if (tNorm.indexOf(termoNorm) === 0) return 80;
+        if (tNorm.indexOf(termoNorm) !== -1) return 60;
+        if (eNorm.indexOf(termoNorm) !== -1) return 35;
+        return 0;
+      }
+
+      if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'equipamentos') {
+        (Array.isArray(app.Store.catalogoEquipamentos) ? app.Store.catalogoEquipamentos : []).forEach(function (eq) {
+          if (!eq || !eq.id || String(eq.status_operacional || '').toLowerCase() === 'lixeira') return;
+          var extra = [eq.codigo_patrimonio, eq.numero_serie, eq.fabricante_modelo, eq.setor_local, eq.categoria, eq.praca, (eq.tags || []).join(' '), eq.obs_tecnicas].join(' ');
+          var score = pontuar(eq.nome || '', extra);
+          if (score > 0) {
+            if (daPraca(eq.praca)) score += 10;
+            lista.push({
+              cat: 'equipamentos',
+              id: String(eq.id),
+              score: score,
+              ico: 'cpu',
+              icoBg: '#EFF6FF',
+              icoColor: '#1D4ED8',
+              badge: 'Equipamento',
+              titulo: eq.nome || 'Equipamento',
+              sub: [eq.fabricante_modelo || eq.categoria, eq.setor_local, eq.praca || pracaAtiva, eq.codigo_patrimonio].filter(Boolean).join(' · ')
+            });
+          }
+        });
+      }
+
+      if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'ocorrencias') {
+        (Array.isArray(app.Store.ocorrencias) ? app.Store.ocorrencias : []).forEach(function (oc) {
+          if (!oc || !oc.id || oc.status === 'lixeira') return;
+          var extra = [oc.desc, oc.local, oc.resp, oc.prio, oc.status, oc.praca, oc.equipamento].join(' ');
+          var score = pontuar(oc.titulo || '', extra);
+          if (score > 0) {
+            if (daPraca(oc.praca)) score += 10;
+            if (oc.status === 'aberta') score += 8;
+            lista.push({
+              cat: 'ocorrencias',
+              id: String(oc.id),
+              score: score,
+              ico: oc.status === 'aberta' ? 'alert-circle' : 'check-circle-2',
+              icoBg: oc.status === 'aberta' ? '#FEF2F2' : '#F0FDF4',
+              icoColor: oc.status === 'aberta' ? '#DC2626' : '#15803D',
+              badge: oc.status === 'aberta' ? 'Ocorrência Aberta' : 'Ocorrência Resolvida',
+              titulo: oc.titulo || 'Ocorrência',
+              sub: [oc.prio || 'Média', oc.local, oc.resp || 'Equipe', oc.praca || pracaAtiva].filter(Boolean).join(' · ')
+            });
+          }
+        });
+      }
+
+      if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'historico') {
+        (Array.isArray(app.Store.historicoSeedData) ? app.Store.historicoSeedData : []).forEach(function (h) {
+          if (!h || !h.id || h.status === 'lixeira') return;
+          var autorHist = h.criadoPor || h.resolvidoPor || h.autor || '';
+          var dataRaw = h.dataCriacao || h.dataResolucao || h.data || '';
+          var dataFmt = (app.Utils && typeof app.Utils.formatarDataHoraBR === 'function')
+            ? app.Utils.formatarDataHoraBR(dataRaw, dataRaw)
+            : dataRaw;
+          var descCriLimpa = app.Markers ? app.Markers.strip(h.descCriacao || '') : (h.descCriacao || '');
+          var descResLimpa = app.Markers ? app.Markers.strip(h.descResolucao || '') : (h.descResolucao || '');
+          var extra = [autorHist, h.categoria, h.subtipo, h.equipamento, dataRaw, dataFmt, h.praca, h.local, descCriLimpa, descResLimpa, h.resumo, h.subtitulo].join(' ');
+          var score = pontuar(h.titulo || '', extra);
+          if (score > 0) {
+            if (daPraca(h.praca || h.local)) score += 10;
+            lista.push({
+              cat: 'historico',
+              id: String(h.id),
+              score: score,
+              ico: 'clock',
+              icoBg: '#F1F5F9',
+              icoColor: '#334155',
+              badge: h.subtipo || h.categoria || 'Histórico',
+              titulo: h.titulo || 'Registro',
+              sub: [dataFmt, autorHist, h.praca || h.local].filter(Boolean).join(' · ')
+            });
+          }
+        });
+      }
+
+      if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'orcamento') {
+        (Array.isArray(app.Store.orcamentoSeedData) ? app.Store.orcamentoSeedData : []).forEach(function (o) {
+          if (!o || !o.id) return;
+          var tit = o.desc || o.descricao || 'Item de Orçamento';
+          var extra = [o.tipo, o.status, o.praca, o.prioridade || o.prio, o.justificativa].join(' ');
+          var score = pontuar(tit, extra);
+          if (score > 0) {
+            if (daPraca(o.praca)) score += 10;
+            lista.push({
+              cat: 'orcamento',
+              id: String(o.id),
+              score: score,
+              ico: 'wallet',
+              icoBg: '#FFFBEB',
+              icoColor: '#B45309',
+              badge: 'Orçamento · ' + (o.tipo || 'CAPEX'),
+              titulo: tit,
+              sub: [o.status || 'Proposto', o.praca || pracaAtiva, 'R$ ' + Number(o.valor || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })].filter(Boolean).join(' · ')
+            });
+          }
+        });
+      }
+
+      lista.sort(function (a, b) { return b.score - a.score; });
+      return lista.slice(0, 24);
+    }
+
+    function executarBuscaGlobal() {
+      var input = document.getElementById('busca-global-input');
+      var resEl = document.getElementById('busca-global-resultados');
+      var cntEl = document.getElementById('busca-global-contador');
+      if (!resEl) return;
+      var termo = (input ? input.value : '').trim();
+      var termoNorm = normalizarTextoBusca(termo);
+      var itens = coletarItensBuscaGlobal(termoNorm);
+      _buscaGlobalResultadosAtuais = itens;
+      if (_buscaGlobalIndiceAtivo >= itens.length) _buscaGlobalIndiceAtivo = 0;
+
+      if (cntEl) {
+        cntEl.textContent = termo
+          ? (itens.length + ' resultado' + (itens.length === 1 ? '' : 's'))
+          : ('Sugestões rápidas (' + itens.length + ')');
+      }
+      if (itens.length === 0) {
+        resEl.innerHTML =
+          '<div style="text-align:center;padding:30px 16px;color:var(--muted);font-size:12.5px;">' +
+            'Nenhum resultado encontrado para <strong>"' + escapeHTML(termo) + '"</strong>.' +
+          '</div>';
+        return;
+      }
+
+      resEl.innerHTML = itens.map(function (it, idx) {
+        var ativo = (idx === _buscaGlobalIndiceAtivo);
+        return (
+          '<button type="button" class="cmdk-item' + (ativo ? ' active' : '') + '" data-cmdk-idx="' + idx + '" onclick="selecionarResultadoBuscaGlobal(' + idx + ')">' +
+            '<div class="cmdk-item-ico" style="background:' + it.icoBg + ';color:' + it.icoColor + ';">' +
+              '<i data-lucide="' + it.ico + '" style="width:15px;height:15px;"></i>' +
+            '</div>' +
+            '<div style="flex:1;min-width:0;">' +
+              '<div class="cmdk-item-title">' + escapeHTML(it.titulo) + '</div>' +
+              '<div class="cmdk-item-sub">' + escapeHTML(it.sub) + '</div>' +
+            '</div>' +
+            '<span class="cfg-op-badge" style="background:#F1F5F9;color:#475569;flex-shrink:0;">' + escapeHTML(it.badge) + '</span>' +
+          '</button>'
+        );
+      }).join('');
+      if (app.UI) app.UI.refreshIcons(resEl);
+    }
+    window.executarBuscaGlobal = executarBuscaGlobal;
+
+    function atualizarItemAtivoBuscaGlobal() {
+      var resEl = document.getElementById('busca-global-resultados');
+      if (!resEl) return;
+      var botoes = resEl.querySelectorAll('.cmdk-item');
+      var ativoEl = null;
+      for (var i = 0; i < botoes.length; i++) {
+        var ehAtivo = (i === _buscaGlobalIndiceAtivo);
+        botoes[i].classList.toggle('active', ehAtivo);
+        if (ehAtivo) ativoEl = botoes[i];
+      }
+      if (ativoEl && ativoEl.scrollIntoView) {
+        ativoEl.scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    function selecionarResultadoBuscaGlobal(idx) {
+      var it = _buscaGlobalResultadosAtuais[idx];
+      if (!it) return;
+      fecharBuscaGlobal();
+      if (it.cat === 'equipamentos') {
+        irPara('equipamentos');
+        setTimeout(function () {
+          if (typeof window.abrirFichaVidaEquipamento === 'function') window.abrirFichaVidaEquipamento(it.id);
+        }, 80);
+      } else if (it.cat === 'ocorrencias') {
+        irPara('dashboard');
+        setTimeout(function () {
+          if (typeof window.verDetalhesOcorrencia === 'function') window.verDetalhesOcorrencia(it.id);
+        }, 80);
+      } else if (it.cat === 'historico') {
+        irPara('historico');
+        setTimeout(function () {
+          if (typeof window.verDetalhesHistorico === 'function') window.verDetalhesHistorico(it.id);
+        }, 80);
+      } else if (it.cat === 'orcamento') {
+        irPara('orcamento');
+        setTimeout(function () {
+          if (typeof window.abrirDetalhesItemOrcamento === 'function') window.abrirDetalhesItemOrcamento(it.id);
+        }, 80);
+      }
+    }
+    window.selecionarResultadoBuscaGlobal = selecionarResultadoBuscaGlobal;
+
+    document.addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && String(e.key || '').toLowerCase() === 'k') {
+        e.preventDefault();
+        if (isPopupAberto('popup-busca-global')) {
+          fecharBuscaGlobal();
+        } else {
+          abrirBuscaGlobal('atalho');
+        }
+        return;
+      }
+      if (!isPopupAberto('popup-busca-global')) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        fecharBuscaGlobal();
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (_buscaGlobalResultadosAtuais.length > 0) {
+          _buscaGlobalIndiceAtivo = (_buscaGlobalIndiceAtivo + 1) % _buscaGlobalResultadosAtuais.length;
+          atualizarItemAtivoBuscaGlobal();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (_buscaGlobalResultadosAtuais.length > 0) {
+          _buscaGlobalIndiceAtivo = (_buscaGlobalIndiceAtivo - 1 + _buscaGlobalResultadosAtuais.length) % _buscaGlobalResultadosAtuais.length;
+          atualizarItemAtivoBuscaGlobal();
+        }
+      } else if (e.key === 'Enter') {
+        var ativoEl = document.activeElement;
+        if (ativoEl && ativoEl.id === 'busca-global-input' && _buscaGlobalResultadosAtuais.length > 0) {
+          e.preventDefault();
+          selecionarResultadoBuscaGlobal(_buscaGlobalIndiceAtivo);
+        }
+      }
+    });
+
+    /* Primeira checagem suave na aba inicial (Ocorrências) após o login/boot */
+    setTimeout(function () {
+      var activePage = document.querySelector('.page.active');
+      if (activePage && activePage.id === 'page-dashboard') {
+        verificarDicaBuscaGlobal('dashboard');
+      }
+    }, 2600);
   });
 })(window, document, window.TVApp);
