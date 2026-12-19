@@ -1054,57 +1054,331 @@
     }
     window.atualizarUIStatusBancoConfig = atualizarUIStatusBancoConfig;
 
-    /* ─── Segurança da Conta: Alterar Própria Senha & Reset por TI/ADM ─── */
+    /* ─── Segurança da Conta: Alterar Própria Senha, Reset & Gestão de Operadores (TI/ADM e Gestor) ─── */
     var _operadoresAdminCarregados = false;
+    var _operadoresAdminEmailDono = '';
+    var _listaOperadoresAdmin = [];
+
+    function limparCacheOperadoresAdmin() {
+      _operadoresAdminCarregados = false;
+      _operadoresAdminEmailDono = '';
+      _listaOperadoresAdmin = [];
+      var tbody = document.getElementById('cfg-op-tbody');
+      if (tbody) tbody.innerHTML = '';
+      var sel = document.getElementById('cfg-admin-reset-select');
+      if (sel) sel.innerHTML = '<option value="">Selecione um operador...</option>';
+      var wrap = document.getElementById('cfg-op-form-wrap');
+      if (wrap) wrap.style.display = 'none';
+    }
+
     function atualizarUISegurancaConfig() {
       var adminWrap = document.getElementById('cfg-admin-reset-wrap');
-      if (!adminWrap) return;
+      var gestaoCard = document.getElementById('cfg-card-gestao-operadores');
       var ehAdmin = Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], '', true);
-      adminWrap.style.display = ehAdmin ? 'block' : 'none';
-      if (ehAdmin && !_operadoresAdminCarregados) {
-        carregarOperadoresParaResetAdmin();
+      var emailSessao = Session.getUserEmail().toLowerCase();
+      if (!ehAdmin || (_operadoresAdminEmailDono && _operadoresAdminEmailDono !== emailSessao)) {
+        limparCacheOperadoresAdmin();
       }
-      if (app.UI) app.UI.refreshIcons(document.getElementById('cfg-card-seguranca'));
+      if (adminWrap) adminWrap.style.display = ehAdmin ? 'block' : 'none';
+      if (gestaoCard) gestaoCard.style.display = ehAdmin ? 'block' : 'none';
+      if (ehAdmin && !_operadoresAdminCarregados) {
+        carregarGestaoOperadoresConfig(false);
+      }
+      if (app.UI) {
+        app.UI.refreshIcons(document.getElementById('cfg-card-seguranca'));
+        if (gestaoCard) app.UI.refreshIcons(gestaoCard);
+      }
+    }
+
+    function preencherSelectResetOperadoresAdmin(lista) {
+      var sel = document.getElementById('cfg-admin-reset-select');
+      if (!sel) return;
+      var meuEmail = Session.getUserEmail().toLowerCase();
+      var ativos = (Array.isArray(lista) ? lista : []).filter(function (op) { return op && op.ativo !== false && op.email; });
+      var opcoes = '<option value="">Selecione um operador...</option>';
+      ativos.forEach(function (op) {
+        var em = String(op.email).trim();
+        var extra = (op.possui_senha === false) ? ' — sem senha' : '';
+        var lbl = (op.nome || em) + ' (' + em + ')' + (op.praca ? ' · ' + op.praca : '') + extra;
+        if (em.toLowerCase() === meuEmail) lbl += ' [Você]';
+        opcoes += '<option value="' + escapeHTML(em) + '" data-op-id="' + escapeHTML(op.id || '') + '" data-op-nome="' + escapeHTML(op.nome || em) + '">' + escapeHTML(lbl) + '</option>';
+      });
+      sel.innerHTML = opcoes;
     }
 
     async function carregarOperadoresParaResetAdmin() {
-      var sel = document.getElementById('cfg-admin-reset-select');
-      if (!sel || !window.DBService || typeof window.DBService.select !== 'function') return;
-      if (typeof window.isEstacaoConectadaTV === 'function' && !window.isEstacaoConectadaTV()) {
-        sel.innerHTML = '<option value="">Conecte ao banco para carregar operadores</option>';
+      return carregarGestaoOperadoresConfig(true);
+    }
+
+    async function carregarGestaoOperadoresConfig(forcar) {
+      var ehAdmin = Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], '', true);
+      if (!ehAdmin) {
+        limparCacheOperadoresAdmin();
         return;
       }
+      var emailSessao = Session.getUserEmail().toLowerCase();
+      if (_operadoresAdminEmailDono && _operadoresAdminEmailDono !== emailSessao) {
+        limparCacheOperadoresAdmin();
+      }
+      if (_operadoresAdminCarregados && !forcar) {
+        renderTabelaGestaoOperadores();
+        return;
+      }
+      var tbody = document.getElementById('cfg-op-tbody');
+      var sel = document.getElementById('cfg-admin-reset-select');
+      if (!window.DBService || typeof window.DBService.select !== 'function') return;
+      if (typeof window.isEstacaoConectadaTV === 'function' && !window.isEstacaoConectadaTV()) {
+        if (sel) sel.innerHTML = '<option value="">Conecte ao banco para carregar operadores</option>';
+        if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px;">Conecte esta estação ao banco para gerenciar operadores.</td></tr>';
+        return;
+      }
+      if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px;">Carregando operadores...</td></tr>';
       try {
         var res = await window.DBService.select(
           'operadores_publico',
-          'ativo=eq.true&select=id,nome,email,praca,tag_perfil,possui_senha&order=nome.asc&limit=300'
+          'select=id,nome,email,cargo,tag_perfil,praca,ativo,possui_senha&order=ativo.desc,nome.asc&limit=300'
         );
         if (res.status === 404) {
           res = await window.DBService.select(
             'operadores',
-            'ativo=eq.true&select=id,nome,email,praca,tag_perfil&order=nome.asc&limit=300'
+            'select=id,nome,email,cargo,tag_perfil,praca,ativo&order=ativo.desc,nome.asc&limit=300'
           );
         }
         if (!res.ok || !Array.isArray(res.data)) {
-          sel.innerHTML = '<option value="">Não foi possível carregar operadores</option>';
+          if (sel) sel.innerHTML = '<option value="">Não foi possível carregar operadores</option>';
+          if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#DC2626;padding:16px;">Não foi possível carregar os operadores do banco.</td></tr>';
           return;
         }
         _operadoresAdminCarregados = true;
-        var meuEmail = Session.getUserEmail().toLowerCase();
-        var opcoes = '<option value="">Selecione um operador...</option>';
-        res.data.forEach(function (op) {
-          if (!op || !op.email) return;
-          var em = String(op.email).trim();
-          var extra = (op.possui_senha === false) ? ' — sem senha' : '';
-          var lbl = (op.nome || em) + ' (' + em + ')' + (op.praca ? ' · ' + op.praca : '') + extra;
-          if (em.toLowerCase() === meuEmail) lbl += ' [Você]';
-          opcoes += '<option value="' + escapeHTML(em) + '" data-op-id="' + escapeHTML(op.id || '') + '" data-op-nome="' + escapeHTML(op.nome || em) + '">' + escapeHTML(lbl) + '</option>';
-        });
-        sel.innerHTML = opcoes;
+        _operadoresAdminEmailDono = emailSessao;
+        _listaOperadoresAdmin = res.data.slice();
+        preencherSelectResetOperadoresAdmin(_listaOperadoresAdmin);
+        renderTabelaGestaoOperadores();
       } catch (e) {
-        sel.innerHTML = '<option value="">Erro ao carregar operadores</option>';
+        if (sel) sel.innerHTML = '<option value="">Erro ao carregar operadores</option>';
+        if (tbody) tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:#DC2626;padding:16px;">Erro de conexão ao consultar operadores.</td></tr>';
       }
     }
+    window.carregarGestaoOperadoresConfig = carregarGestaoOperadoresConfig;
+
+    function renderTabelaGestaoOperadores() {
+      var tbody = document.getElementById('cfg-op-tbody');
+      var badge = document.getElementById('cfg-op-resumo-badge');
+      if (!tbody) return;
+      var totalAtivos = _listaOperadoresAdmin.filter(function (o) { return o && o.ativo !== false; }).length;
+      var totalInativos = _listaOperadoresAdmin.length - totalAtivos;
+      if (badge) {
+        badge.textContent = '(' + totalAtivos + ' ativos' + (totalInativos > 0 ? (' · ' + totalInativos + ' inativos') : '') + ')';
+      }
+      var buscaEl = document.getElementById('cfg-op-busca');
+      var termo = (buscaEl ? buscaEl.value : '').trim().toLowerCase();
+      var filtrados = _listaOperadoresAdmin.filter(function (op) {
+        if (!op) return false;
+        if (!termo) return true;
+        var hay = [op.nome, op.email, op.cargo, op.praca, op.tag_perfil].join(' ').toLowerCase();
+        return hay.indexOf(termo) !== -1;
+      });
+      if (filtrados.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:16px;">Nenhum operador encontrado para o filtro informado.</td></tr>';
+        return;
+      }
+      var meuEmail = Session.getUserEmail().toLowerCase();
+      tbody.innerHTML = filtrados.map(function (op) {
+        var ativo = op.ativo !== false;
+        var em = String(op.email || '').trim();
+        var ehProprio = (em.toLowerCase() === meuEmail && meuEmail !== '');
+        var tag = String(op.tag_perfil || 'Tecnico').trim();
+        var tagBg = (tag === 'TI/ADM' || tag === 'ADM' || tag === 'TI') ? '#EEF2FF' : (tag === 'Gestor' ? '#FEF3C7' : '#F1F5F9');
+        var tagCor = (tag === 'TI/ADM' || tag === 'ADM' || tag === 'TI') ? '#3730A3' : (tag === 'Gestor' ? '#92400E' : '#334155');
+        var statusSenha = (op.possui_senha === false)
+          ? '<span class="cfg-op-badge" style="background:#FFFBEB;color:#B45309;border:1px solid #FDE68A;">1º acesso</span>'
+          : '<span class="cfg-op-badge" style="background:#F0FDF4;color:#15803D;border:1px solid #BBF7D0;">Senha ativa</span>';
+        var statusConta = ativo
+          ? '<span class="cfg-op-badge" style="background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;">Ativo</span>'
+          : '<span class="cfg-op-badge" style="background:#FEF2F2;color:#B91C1C;border:1px solid #FECACA;">Inativo</span>';
+        var idJs = escapeJSString(String(op.id || ''));
+        return (
+          '<tr class="' + (ativo ? '' : 'cfg-op-row-inativo') + '">' +
+            '<td>' +
+              '<div style="font-weight:700;color:var(--txt);">' + escapeHTML(op.nome || 'Sem nome') + (ehProprio ? ' <span style="font-size:10px;color:var(--blue);font-weight:700;">(Você)</span>' : '') + '</div>' +
+              '<div style="font-size:11px;color:var(--muted);">' + escapeHTML(em || '—') + '</div>' +
+            '</td>' +
+            '<td>' +
+              '<div style="color:var(--txt2);font-weight:600;">' + escapeHTML(op.cargo || 'Técnico de Operações') + '</div>' +
+              '<div style="font-size:11px;color:var(--muted);">' + escapeHTML(op.praca || 'Juiz de Fora') + '</div>' +
+            '</td>' +
+            '<td><span class="cfg-op-badge" style="background:' + tagBg + ';color:' + tagCor + ';">' + escapeHTML(tag) + '</span></td>' +
+            '<td><div style="display:flex;flex-wrap:wrap;gap:4px;">' + statusConta + (ativo ? statusSenha : '') + '</div></td>' +
+            '<td style="text-align:right;white-space:nowrap;">' +
+              '<button type="button" class="btn btn-ghost btn-xs" onclick="editarOperadorAdminConfig(\'' + idJs + '\')" style="margin-right:4px;" title="Editar dados do operador">Editar</button>' +
+              (ehProprio
+                ? '<span style="font-size:10.5px;color:var(--muted);padding:0 4px;">Conta atual</span>'
+                : '<button type="button" class="btn btn-ghost btn-xs" onclick="alternarStatusOperadorAdminConfig(\'' + idJs + '\',' + (ativo ? 'false' : 'true') + ')" style="color:' + (ativo ? '#DC2626' : '#15803D') + ';border-color:' + (ativo ? '#FECACA' : '#BBF7D0') + ';">' + (ativo ? 'Desativar' : 'Reativar') + '</button>') +
+            '</td>' +
+          '</tr>'
+        );
+      }).join('');
+    }
+    window.renderTabelaGestaoOperadores = renderTabelaGestaoOperadores;
+
+    function abrirFormNovoOperadorConfig() {
+      if (!Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], 'cadastrar operador')) return;
+      var wrap = document.getElementById('cfg-op-form-wrap');
+      var tit  = document.getElementById('cfg-op-form-titulo');
+      var msgEl = document.getElementById('cfg-op-msg');
+      if (msgEl) msgEl.style.display = 'none';
+      if (document.getElementById('cfg-op-edit-id')) document.getElementById('cfg-op-edit-id').value = '';
+      if (document.getElementById('cfg-op-nome')) document.getElementById('cfg-op-nome').value = '';
+      if (document.getElementById('cfg-op-email')) document.getElementById('cfg-op-email').value = '';
+      if (document.getElementById('cfg-op-cargo')) document.getElementById('cfg-op-cargo').value = 'Técnico de Operações';
+      if (document.getElementById('cfg-op-perfil')) document.getElementById('cfg-op-perfil').value = 'Tecnico';
+      if (document.getElementById('cfg-op-praca')) document.getElementById('cfg-op-praca').value = Session.getPracaAtual();
+      if (tit) tit.textContent = 'Cadastrar Novo Operador';
+      if (wrap) wrap.style.display = 'block';
+      var nomeIn = document.getElementById('cfg-op-nome');
+      if (nomeIn) setTimeout(function () { nomeIn.focus(); }, 60);
+    }
+    window.abrirFormNovoOperadorConfig = abrirFormNovoOperadorConfig;
+
+    function editarOperadorAdminConfig(id) {
+      if (!Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], 'editar operador')) return;
+      var op = _listaOperadoresAdmin.find(function (o) { return o && String(o.id) === String(id); });
+      if (!op) return;
+      var wrap = document.getElementById('cfg-op-form-wrap');
+      var tit  = document.getElementById('cfg-op-form-titulo');
+      var msgEl = document.getElementById('cfg-op-msg');
+      if (msgEl) msgEl.style.display = 'none';
+      if (document.getElementById('cfg-op-edit-id')) document.getElementById('cfg-op-edit-id').value = String(op.id || '');
+      if (document.getElementById('cfg-op-nome')) document.getElementById('cfg-op-nome').value = op.nome || '';
+      if (document.getElementById('cfg-op-email')) document.getElementById('cfg-op-email').value = op.email || '';
+      if (document.getElementById('cfg-op-cargo')) document.getElementById('cfg-op-cargo').value = op.cargo || 'Técnico de Operações';
+      var selPerfil = document.getElementById('cfg-op-perfil');
+      if (selPerfil) {
+        var tagVal = String(op.tag_perfil || 'Tecnico').trim();
+        selPerfil.value = (tagVal === 'ADM' || tagVal === 'TI') ? 'TI/ADM' : (tagVal === 'Gestor' ? 'Gestor' : (tagVal === 'TI/ADM' ? 'TI/ADM' : 'Tecnico'));
+      }
+      var selPraca = document.getElementById('cfg-op-praca');
+      if (selPraca) {
+        selPraca.value = String(op.praca || '').indexOf('Uber') !== -1 ? 'Uberlândia' : 'Juiz de Fora';
+      }
+      if (tit) tit.textContent = 'Editar Operador — ' + (op.nome || op.email);
+      if (wrap) wrap.style.display = 'block';
+      var nomeIn = document.getElementById('cfg-op-nome');
+      if (nomeIn) setTimeout(function () { nomeIn.focus(); }, 60);
+    }
+    window.editarOperadorAdminConfig = editarOperadorAdminConfig;
+
+    function fecharFormOperadorConfig() {
+      var wrap = document.getElementById('cfg-op-form-wrap');
+      if (wrap) wrap.style.display = 'none';
+      if (document.getElementById('cfg-op-edit-id')) document.getElementById('cfg-op-edit-id').value = '';
+    }
+    window.fecharFormOperadorConfig = fecharFormOperadorConfig;
+
+    async function salvarOperadorAdminConfig(btnEl) {
+      if (!Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], 'salvar operador')) return;
+      var msgEl = document.getElementById('cfg-op-msg');
+      var editId = (document.getElementById('cfg-op-edit-id') ? document.getElementById('cfg-op-edit-id').value : '').trim();
+      var nome   = (document.getElementById('cfg-op-nome') ? document.getElementById('cfg-op-nome').value : '').trim();
+      var email  = (document.getElementById('cfg-op-email') ? document.getElementById('cfg-op-email').value : '').trim().toLowerCase();
+      var cargo  = (document.getElementById('cfg-op-cargo') ? document.getElementById('cfg-op-cargo').value : '').trim() || 'Técnico de Operações';
+      var perfil = (document.getElementById('cfg-op-perfil') ? document.getElementById('cfg-op-perfil').value : 'Tecnico').trim();
+      var praca  = (document.getElementById('cfg-op-praca') ? document.getElementById('cfg-op-praca').value : 'Juiz de Fora').trim();
+
+      if (nome.length < 3) {
+        exibirMsgLogin(msgEl, 'Informe o <strong>nome completo</strong> do operador (mínimo 3 caracteres).', 'erro');
+        return;
+      }
+      if (!/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email)) {
+        exibirMsgLogin(msgEl, 'Informe um <strong>e-mail corporativo</strong> válido.', 'erro');
+        return;
+      }
+
+      var btn = btnEl || document.getElementById('btn-cfg-op-salvar');
+      var txtOrig = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Salvando...'; }
+      exibirMsgLogin(msgEl, 'Salvando operador no banco PostgreSQL...', 'info');
+      try {
+        var resRpc = await window.DBService.rpc('salvar_operador_admin', {
+          p_email_admin: Session.getUserEmail(),
+          p_id: editId || null,
+          p_nome: nome,
+          p_email: email,
+          p_cargo: cargo,
+          p_tag_perfil: perfil,
+          p_praca: praca
+        });
+        if (resRpc.status === 404) {
+          exibirMsgLogin(msgEl, '⚠️ A função <code>salvar_operador_admin</code> ainda não está instalada no Supabase. Execute o SQL de Gestão de Operadores primeiro.', 'erro');
+          return;
+        }
+        var payload = Array.isArray(resRpc.data) ? resRpc.data[0] : resRpc.data;
+        if (!resRpc.ok || !payload || payload.ok !== true) {
+          var mot = payload && (payload.motivo || payload.error);
+          var txtErr = 'Não foi possível salvar o operador.';
+          if (mot === 'email_duplicado') txtErr = 'Já existe outro operador cadastrado com este e-mail.';
+          else if (mot === 'nome_duplicado') txtErr = 'Já existe outro operador cadastrado com este nome.';
+          else if (mot === 'sem_permissao' || mot === 'admin_nao_autorizado') txtErr = 'Seu perfil não tem permissão para gerenciar operadores.';
+          else if (mot) txtErr = 'Erro ao salvar operador (' + escapeHTML(mot) + ').';
+          exibirMsgLogin(msgEl, '❌ ' + txtErr, 'erro');
+          return;
+        }
+        fecharFormOperadorConfig();
+        await carregarGestaoOperadoresConfig(true);
+        var acaoTxt = editId ? 'atualizado' : 'cadastrado (1º acesso liberado)';
+        exibirMsgLogin(msgEl, '✅ Operador <strong>' + escapeHTML(nome) + '</strong> ' + acaoTxt + ' com sucesso!', 'ok');
+        if (typeof window.mostrarToast === 'function') {
+          window.mostrarToast('Operador Salvo', nome + ' foi ' + acaoTxt + '.', 'success');
+        }
+      } catch (err) {
+        exibirMsgLogin(msgEl, 'Erro de conexão ao salvar operador: ' + escapeHTML((err && err.message) || 'falha de rede'), 'erro');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = txtOrig;
+          if (app.UI) app.UI.refreshIcons(btn);
+        }
+      }
+    }
+    window.salvarOperadorAdminConfig = salvarOperadorAdminConfig;
+
+    async function alternarStatusOperadorAdminConfig(id, novoAtivo) {
+      if (!Session.hasRole(['TI/ADM', 'Gestor', 'ADM', 'TI'], 'alterar status de operador')) return;
+      var op = _listaOperadoresAdmin.find(function (o) { return o && String(o.id) === String(id); });
+      if (!op) return;
+      var msgEl = document.getElementById('cfg-op-msg');
+      var acao = novoAtivo ? 'reativar' : 'desativar';
+      if (!confirm('Deseja ' + acao + ' o acesso de "' + (op.nome || op.email) + '"?')) return;
+      exibirMsgLogin(msgEl, (novoAtivo ? 'Reativando' : 'Desativando') + ' acesso de <strong>' + escapeHTML(op.nome || op.email) + '</strong>...', 'info');
+      try {
+        var resRpc = await window.DBService.rpc('alterar_status_operador_admin', {
+          p_email_admin: Session.getUserEmail(),
+          p_id: String(op.id),
+          p_ativo: Boolean(novoAtivo)
+        });
+        if (resRpc.status === 404) {
+          exibirMsgLogin(msgEl, '⚠️ A função <code>alterar_status_operador_admin</code> ainda não está instalada no Supabase.', 'erro');
+          return;
+        }
+        var payload = Array.isArray(resRpc.data) ? resRpc.data[0] : resRpc.data;
+        if (!resRpc.ok || !payload || payload.ok !== true) {
+          var mot = payload && (payload.motivo || payload.error);
+          var txtErr = mot === 'auto_desativacao_bloqueada'
+            ? 'Você não pode desativar a própria conta logada.'
+            : ('Não foi possível alterar o status (' + escapeHTML(mot || ('HTTP ' + (resRpc.status || 0))) + ').');
+          exibirMsgLogin(msgEl, '❌ ' + txtErr, 'erro');
+          return;
+        }
+        await carregarGestaoOperadoresConfig(true);
+        exibirMsgLogin(msgEl, '✅ Acesso de <strong>' + escapeHTML(op.nome || op.email) + '</strong> ' + (novoAtivo ? 'reativado' : 'desativado') + ' com sucesso.', 'ok');
+        if (typeof window.mostrarToast === 'function') {
+          window.mostrarToast('Status Atualizado', (op.nome || op.email) + ' agora está ' + (novoAtivo ? 'ativo' : 'inativo') + '.', 'success');
+        }
+      } catch (err) {
+        exibirMsgLogin(msgEl, 'Erro ao atualizar status: ' + escapeHTML((err && err.message) || 'falha de rede'), 'erro');
+      }
+    }
+    window.alternarStatusOperadorAdminConfig = alternarStatusOperadorAdminConfig;
 
     async function alterarPropriaSenhaConfig(btnEl) {
       var msgEl = document.getElementById('cfg-senha-msg');

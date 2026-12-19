@@ -2,18 +2,31 @@
   position: fixed;
   inset: 0;
   z-index: 900;
-  background: rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(16px) saturate(160%) brightness(0.96);
-  -webkit-backdrop-filter: blur(16px) saturate(160%) brightness(0.96);
+  background: rgba(15, 23, 42, 0.26);
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
   display: flex;
   align-items: center;
   justify-content: center;
+  animation: overlayFadeIn 0.22s var(--ease-apple) both;
+}
+.overlay.is-closing {
+  animation: overlayFadeOut 0.16s var(--ease-out-fast) both;
+  pointer-events: none !important;
 }
 .overlay[hidden] {
   display: none !important;
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
+}
+@keyframes overlayFadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@keyframes overlayFadeOut {
+  from { opacity: 1; }
+  to   { opacity: 0; }
 }
 .modal {
   background: #FFFFFF;
@@ -26,14 +39,22 @@
   flex-direction: column;
   overflow: hidden;
   position: relative;
-  animation: pop 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: pop 0.28s var(--ease-spring) both;
+  transform-origin: center center;
+}
+.overlay.is-closing .modal {
+  animation: popOut 0.16s var(--ease-out-fast) both;
 }
 .modal-lg {
   width: 580px;
 }
 @keyframes pop {
-  from { opacity: 0; transform: scale(0.95) translateY(10px); }
-  to   { opacity: 1; transform: scale(1) translateY(0); }
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.965); }
+  to   { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes popOut {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to   { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.975); }
 }
 .modal-header {
   padding: 20px 24px 16px;
@@ -59,13 +80,16 @@
   justify-content: center;
   color: var(--muted);
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 0.18s var(--ease-apple), color 0.18s var(--ease-apple), transform 0.2s var(--ease-spring);
   z-index: 10;
 }
 .modal-close-btn:hover {
   background: rgba(0, 0, 0, 0.08);
   color: var(--txt);
-  transform: scale(1.06);
+  transform: scale(1.07);
+}
+.modal-close-btn:active {
+  transform: scale(0.94);
 }
 .modal-icon {
   width: 38px;

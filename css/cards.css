@@ -8,18 +8,25 @@
 @keyframes pageFadeInScale {
   0% {
     opacity: 0;
-    transform: scale(0.988);
+    transform: translate3d(0, 8px, 0) scale(0.994);
   }
   100% {
     opacity: 1;
-    transform: scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 .page.active {
   display: flex;
   flex-direction: column;
-  animation: pageFadeInScale 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  will-change: opacity, transform;
+  animation: pageFadeInScale 0.3s var(--ease-apple) both;
+}
+.stat-card, .form-card {
+  contain: layout style;
+  transition: transform 0.24s var(--ease-apple), box-shadow 0.24s var(--ease-apple), border-color 0.22s var(--ease-apple);
+}
+.stat-card:hover {
+  transform: translate3d(0, -2px, 0);
+  box-shadow: 0 12px 26px -6px rgba(15, 23, 42, 0.09), 0 2px 6px rgba(15, 23, 42, 0.04);
 }
 .dash-card-add {
   padding: 13px;
@@ -33,14 +40,17 @@
   justify-content: center;
   gap: 8px;
   cursor: pointer;
-  transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.24s var(--ease-apple), background-color 0.2s var(--ease-apple), border-color 0.2s var(--ease-apple), box-shadow 0.24s var(--ease-apple);
   user-select: none;
 }
 .dash-card-add:hover {
   background: #FFFFFF;
   border-color: var(--blue);
-  box-shadow: 0 4px 14px rgba(0, 122, 255, 0.15);
-  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(0, 122, 255, 0.14);
+  transform: translate3d(0, -2px, 0);
+}
+.dash-card-add:active {
+  transform: translate3d(0, 0, 0) scale(0.985);
 }
 .dash-card-new-anim {
   animation: pageFadeInScale 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;

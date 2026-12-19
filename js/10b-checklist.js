@@ -365,9 +365,15 @@
 
     function carregarOperadoresSugeridos() {
       if (!window.DBService || typeof window.DBService.select !== 'function') return;
-      window.DBService.select('operadores', 'select=id,nome&ativo=eq.true&order=nome.asc')
+      window.DBService.select('operadores_publico', 'select=id,nome&ativo=eq.true&order=nome.asc')
         .then(function (res) {
-          if (!res.ok || !Array.isArray(res.data) || res.data.length === 0) return;
+          if (res.status === 404) {
+            return window.DBService.select('operadores', 'select=id,nome&ativo=eq.true&order=nome.asc');
+          }
+          return res;
+        })
+        .then(function (res) {
+          if (!res || !res.ok || !Array.isArray(res.data) || res.data.length === 0) return;
           operadoresMap = {};
           res.data.forEach(function (op) {
             if (op && op.nome) operadoresMap[op.nome.trim()] = op.id;
