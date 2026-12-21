@@ -789,6 +789,9 @@
               salvarCatalogoEquipamentosLocal();
               renderCatalogoEquipamentos();
               renderDashboards();
+              if (EventBus && typeof EventBus.emit === 'function') {
+                EventBus.emit('equipamentos:updated');
+              }
               var fichaPop = document.getElementById('popup-ficha-vida-equipamento');
               if (eqFichaAbertaId && fichaPop && !fichaPop.hasAttribute('hidden')) {
                 abrirFichaVidaEquipamento(eqFichaAbertaId, true);

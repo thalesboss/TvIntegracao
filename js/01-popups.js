@@ -123,8 +123,13 @@
 
   function fecharQuickLook() {
     fecharPopup('popup-quicklook');
-    var img = document.getElementById('quicklook-img');
-    if (img) img.src = '';
+    setTimeout(function () {
+      var ql = document.getElementById('popup-quicklook');
+      if (ql && ql.hidden) {
+        var img = document.getElementById('quicklook-img');
+        if (img) img.removeAttribute('src');
+      }
+    }, 185);
   }
 
   document.addEventListener('keydown', function (e) {

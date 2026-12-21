@@ -210,7 +210,11 @@
       }
       renderizarLista(padraoItems, listPadraoEl, 'Nenhuma rotina padrão cadastrada. Adicione acima para toda a equipe.');
       renderizarLista(pessoalItems, listPessoalEl, 'Nenhum lembrete pessoal cadastrado.');
-      if (typeof window.lucide !== 'undefined' && window.lucide.createIcons) window.lucide.createIcons();
+      if (app.UI && typeof app.UI.refreshIcons === 'function') {
+        app.UI.refreshIcons(document.getElementById('page-checklist'));
+      } else if (typeof window.lucide !== 'undefined' && window.lucide.createIcons) {
+        window.lucide.createIcons();
+      }
     }
     window.renderChecklist = renderChecklist;
 

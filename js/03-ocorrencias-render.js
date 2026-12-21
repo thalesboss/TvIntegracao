@@ -284,8 +284,6 @@
         eqAtencao.push(Object.assign({}, eq, { _statusEfetivoPassagem: stEfetivo }));
       });
 
-      var recadoEl = document.getElementById('pp-recado-manual');
-      var recado = recadoEl ? recadoEl.value.trim() : '';
       var dataHoraStr = typeof Utils.formatDataHoraLocal === 'function'
         ? Utils.formatDataHoraLocal(new Date(agora))
         : new Date(agora).toLocaleString('pt-BR');
@@ -300,8 +298,7 @@
         emObservacao: emObservacao,
         resolvidas: resolvidas,
         checklistPendentes: checklistPendentes,
-        eqAtencao: eqAtencao,
-        recado: recado
+        eqAtencao: eqAtencao
       };
     }
 
@@ -493,134 +490,12 @@
           if (app.UI) app.UI.refreshIcons(document.getElementById('popup-entrada'));
         }
       });
+      app.EventBus.on('equipamentos:updated', function () {
+        var popEnt = document.getElementById('popup-entrada');
+        if (popEnt && !popEnt.hidden && !popEnt.classList.contains('is-closing')) {
+          renderConteudoPassagemPlantao();
+        }
+      });
     }
-
-    function copiarPassagemPlantaoTexto() {
-      var d = coletarDadosPassagemPlantao();
-      var linhas = [
-        '*PASSAGEM DE PLANTÃO — TV INTEGRAÇÃO (' + d.praca.toUpperCase() + ')*',
-        '📅 ' + d.dataHoraStr + ' | 👤 Operador: ' + d.operador,
-        '----------------------------------------',
-        '🚨 *OCORRÊNCIAS EM ABERTO (' + d.abertas.length + ')*'
-      ];
-      if (d.abertas.length === 0) {
-        linhas.push('• Nenhuma pendência em aberto.');
-      } else {
-        d.abertas.forEach(function (oc, idx) {
-          var atras = isOcorrenciaVencida(oc) ? ' [ATRASADA]' : '';
-          var desc = Markers.strip(oc.desc || '').replace(/\s+/g, ' ').slice(0, 140);
-          linhas.push((idx + 1) + '. [' + (oc.prio || 'Média') + ']' + atras + ' ' + (oc.titulo || 'Ocorrência') + (oc.local ? (' — ' + oc.local) : '') + ' (Resp.: ' + (oc.resp || 'Equipe') + ')');
-          if (desc) linhas.push('   ↳ ' + desc);
-        });
-      }
-      linhas.push('');
-      linhas.push('📡 *EQUIPAMENTOS EM ATENÇÃO (' + d.eqAtencao.length + ')*');
-      if (d.eqAtencao.length === 0) {
-        linhas.push('• Todos os equipamentos operacionais.');
-      } else {
-        d.eqAtencao.forEach(function (eq) {
-          linhas.push('• ' + (eq.nome || 'Equipamento') + ' — ' + labelStatusEquipamentoPassagem(eq._statusEfetivoPassagem || eq.status_operacional) + (eq.setor_local ? (' (' + eq.setor_local + ')') : ''));
-        });
-      }
-      linhas.push('');
-      linhas.push('📋 *CHECKLIST PENDENTE (' + d.checklistPendentes.length + ')*');
-      if (d.checklistPendentes.length === 0) {
-        linhas.push('• Todas as rotinas concluídas.');
-      } else {
-        d.checklistPendentes.slice(0, 12).forEach(function (it) {
-          linhas.push('• [ ] ' + (it.texto || it.titulo || 'Rotina'));
-        });
-      }
-      linhas.push('');
-      linhas.push('✅ *RESOLVIDAS NAS ÚLTIMAS ' + d.janelaHoras + 'H (' + d.resolvidas.length + ')*');
-      if (d.resolvidas.length === 0) {
-        linhas.push('• Nenhuma ocorrência resolvida neste período.');
-      } else {
-        d.resolvidas.slice(0, 12).forEach(function (oc) {
-          var por = (oc.resolucao && oc.resolucao.resolvidoPor) || oc.resp || 'Equipe';
-          linhas.push('• ' + (oc.titulo || 'Ocorrência') + ' (Por: ' + por + ')');
-        });
-      }
-      if (d.recado) {
-        linhas.push('');
-        linhas.push('📝 *RECADO PARA O PRÓXIMO TURNO:*');
-        linhas.push(d.recado);
-      }
-
-      var textoFinal = linhas.join('\n');
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(textoFinal).then(function () {
-          app.notify('Passagem Copiada', 'Resumo do plantão copiado! Cole direto no WhatsApp ou Teams.', 'success');
-        }).catch(function () {
-          copiarTextoFallbackPassagem(textoFinal);
-        });
-      } else {
-        copiarTextoFallbackPassagem(textoFinal);
-      }
-    }
-    window.copiarPassagemPlantaoTexto = copiarPassagemPlantaoTexto;
-
-    function copiarTextoFallbackPassagem(txt) {
-      try {
-        var ta = document.createElement('textarea');
-        ta.value = txt;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        app.notify('Passagem Copiada', 'Resumo do plantão copiado para a área de transferência.', 'success');
-      } catch (e) {
-        app.notify('Aviso', 'Não foi possível copiar automaticamente. Use Imprimir / PDF.', 'warning');
-      }
-    }
-
-    function imprimirPassagemPlantaoPDF() {
-      var d = coletarDadosPassagemPlantao();
-      var secAbertas = d.abertas.length === 0
-        ? '<p class="ok">Nenhuma ocorrência em aberto nesta praça.</p>'
-        : d.abertas.map(function (oc) {
-            var desc = Markers.strip(oc.desc || '');
-            return '<div class="item"><strong>' + escapeHTML(oc.titulo || 'Ocorrência') + '</strong> <span class="badge">' + escapeHTML(oc.prio || 'Média') + (isOcorrenciaVencida(oc) ? ' · ATRASADA' : '') + '</span><div class="meta">Resp.: ' + escapeHTML(oc.resp || 'Equipe') + (oc.local ? (' · Local: ' + escapeHTML(oc.local)) : '') + (oc.prazo ? (' · Prazo: ' + escapeHTML(oc.prazo)) : '') + '</div>' + (desc ? '<div class="desc">' + escapeHTML(desc) + '</div>' : '') + '</div>';
-          }).join('');
-      var secEq = d.eqAtencao.length === 0
-        ? '<p class="ok">Todos os equipamentos cadastrados estão operacionais.</p>'
-        : d.eqAtencao.map(function (eq) {
-            return '<div class="item"><strong>' + escapeHTML(eq.nome || 'Equipamento') + '</strong> — <span class="badge-warn">' + escapeHTML(labelStatusEquipamentoPassagem(eq._statusEfetivoPassagem || eq.status_operacional)) + '</span><div class="meta">' + escapeHTML(eq.setor_local || eq.categoria || '') + (eq.obs_tecnicas ? (' · ' + escapeHTML(eq.obs_tecnicas)) : '') + '</div></div>';
-          }).join('');
-      var secCheck = d.checklistPendentes.length === 0
-        ? '<p class="ok">Todas as rotinas do checklist estão concluídas.</p>'
-        : '<ul>' + d.checklistPendentes.map(function (it) { return '<li>' + escapeHTML(it.texto || it.titulo || 'Rotina') + '</li>'; }).join('') + '</ul>';
-      var secRes = d.resolvidas.length === 0
-        ? '<p class="muted">Nenhuma ocorrência resolvida nas últimas ' + d.janelaHoras + 'h.</p>'
-        : d.resolvidas.map(function (oc) {
-            var por = (oc.resolucao && oc.resolucao.resolvidoPor) || oc.resp || 'Equipe';
-            var resDescRaw = (oc.resolucao && (oc.resolucao.descRes || oc.resolucao.descricao)) || '';
-            var resDesc = Markers.strip(resDescRaw).trim();
-            return '<div class="item"><strong>✓ ' + escapeHTML(oc.titulo || 'Ocorrência') + '</strong><div class="meta">Resolvido por: ' + escapeHTML(por) + '</div>' + (resDesc ? '<div class="desc">' + escapeHTML(resDesc) + '</div>' : '') + '</div>';
-          }).join('');
-
-      var htmlDoc =
-        '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"/><title>Passagem de Plantão — ' + escapeHTML(d.praca) + '</title>' +
-        '<style>body{font-family:Segoe UI,Arial,sans-serif;color:#0F172A;margin:24px;background:#fff}header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #1D4ED8;padding-bottom:12px;margin-bottom:18px}h1{margin:0;font-size:20px;color:#0F172A}.sub{font-size:12px;color:#475569;margin-top:4px}.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px}.kpi{border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;background:#F8FAFC}.kpi b{display:block;font-size:20px;color:#1D4ED8}.kpi span{font-size:11px;color:#475569}section{margin-bottom:16px;page-break-inside:avoid}h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#1E3A8A;border-bottom:1px solid #E2E8F0;padding-bottom:4px;margin:0 0 8px}.item{padding:8px 10px;border:1px solid #E2E8F0;border-radius:8px;margin-bottom:6px;background:#F8FAFC}.meta{font-size:11px;color:#64748B;margin-top:2px}.desc{font-size:12px;color:#334155;margin-top:4px}.badge{font-size:10px;background:#FEE2E2;color:#B91C1C;padding:1px 6px;border-radius:99px;font-weight:700}.badge-warn{font-size:10px;background:#FFEDD5;color:#C2410C;padding:1px 6px;border-radius:99px;font-weight:700}.ok{color:#15803D;font-size:12px;font-weight:600;margin:4px 0}.muted{color:#64748B;font-size:12px;margin:4px 0}.recado{background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:10px 12px;font-size:12.5px;white-space:pre-wrap}ul{margin:4px 0 0 18px;font-size:12px;color:#334155}@media print{body{margin:12mm}}</style>' +
-        '</head><body>' +
-        '<header><div><h1>Passagem de Plantão — TV Integração</h1><div class="sub">Praça: <strong>' + escapeHTML(d.praca) + '</strong> · Operador: <strong>' + escapeHTML(d.operador) + '</strong></div></div><div class="sub">' + escapeHTML(d.dataHoraStr) + '</div></header>' +
-        '<div class="kpis">' +
-          '<div class="kpi"><b>' + d.abertas.length + '</b><span>Ocorrências Abertas</span></div>' +
-          '<div class="kpi"><b>' + d.resolvidas.length + '</b><span>Resolvidas (' + d.janelaHoras + 'h)</span></div>' +
-          '<div class="kpi"><b>' + d.checklistPendentes.length + '</b><span>Rotinas Pendentes</span></div>' +
-          '<div class="kpi"><b>' + d.eqAtencao.length + '</b><span>Equip. em Atenção</span></div>' +
-        '</div>' +
-        (d.recado ? '<section><h2>Recado para o Próximo Turno</h2><div class="recado">' + escapeHTML(d.recado) + '</div></section>' : '') +
-        '<section><h2>Ocorrências em Aberto (' + d.abertas.length + ')</h2>' + secAbertas + '</section>' +
-        '<section><h2>Equipamentos em Atenção / Manutenção (' + d.eqAtencao.length + ')</h2>' + secEq + '</section>' +
-        '<section><h2>Pendências do Checklist (' + d.checklistPendentes.length + ')</h2>' + secCheck + '</section>' +
-        '<section><h2>Resolvidas nas Últimas ' + d.janelaHoras + 'h (' + d.resolvidas.length + ')</h2>' + secRes + '</section>' +
-        '</body></html>';
-
-      Security.openSafePrintWindow(htmlDoc, 300);
-    }
-    window.imprimirPassagemPlantaoPDF = imprimirPassagemPlantaoPDF;
   });
 })(window, document, window.TVApp);

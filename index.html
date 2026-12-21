@@ -7,7 +7,7 @@
   <title>TV Integração</title>
   <link rel="icon" type="image/png" href="assets/icons/favicon.png?v=7.9"/>
   <link rel="shortcut icon" href="assets/icons/favicon.ico?v=7.9"/>
-  <link rel="stylesheet" href="style.css?v=25.5"/>
+  <link rel="stylesheet" href="style.css?v=25.11"/>
   <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" crossorigin="anonymous"></script>
 </head>
 <body>
@@ -41,7 +41,10 @@
             <span>🔑 Chave de Acesso da Estação *</span>
             <span style="font-size:10.5px;font-weight:500;color:#B45309;">Necessária no 1º acesso deste PC</span>
           </label>
-          <input type="password" id="ident-chave-estacao-input" placeholder="Digite a Chave de Acesso da TV..." style="width:100%;font-size:13px;padding:8px 11px;border:1px solid #FCD34D;border-radius:var(--r-md);background:#fff;" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+          <div style="position:relative;display:flex;align-items:center;">
+            <input type="password" id="ident-chave-estacao-input" placeholder="Digite a Chave de Acesso da TV..." style="width:100%;font-size:13px;padding:8px 36px 8px 11px;border:1px solid #FCD34D;border-radius:var(--r-md);background:#fff;" onkeydown="if(event.key==='Enter') confirmarIdentificacaoOperador(false);" />
+            <button type="button" onclick="toggleVisibilidadeSenha('ident-chave-estacao-input', this)" aria-label="Mostrar ou ocultar chave de acesso" title="Mostrar/ocultar chave" style="position:absolute;right:8px;background:none;border:none;padding:4px;cursor:pointer;color:#B45309;display:inline-flex;align-items:center;"><i data-lucide="eye" style="width:15px;height:15px;"></i></button>
+          </div>
         </div>
         <div class="frow">
           <label for="ident-operador-email" style="font-weight:600;font-size:12.5px;color:var(--txt);display:flex;align-items:center;justify-content:space-between;">
@@ -1711,13 +1714,15 @@
   <div class="modal cmdk-modal">
     <div class="cmdk-head">
       <i data-lucide="search" style="width:17px;height:17px;color:var(--blue);flex-shrink:0;"></i>
-      <input type="text" id="busca-global-input" class="cmdk-input" autocomplete="off" spellcheck="false" placeholder="Buscar equipamentos, ocorrências, relatórios, orçamento..." oninput="executarBuscaGlobal()" />
+      <input type="text" id="busca-global-input" class="cmdk-input" autocomplete="off" spellcheck="false" placeholder="Buscar equipamentos, ocorrências, rotinas, relatórios ou comandos..." oninput="executarBuscaGlobal()" />
       <button type="button" class="modal-close-btn" onclick="fecharBuscaGlobal()" title="Fechar (Esc)"><i data-lucide="x" style="width:15px;height:15px;"></i></button>
     </div>
     <div class="cmdk-filters" id="busca-global-filtros" role="tablist" aria-label="Filtrar busca por módulo">
       <button type="button" class="cmdk-chip on" data-cat="todos" onclick="definirFiltroBuscaGlobal('todos', this)">Tudo</button>
+      <button type="button" class="cmdk-chip" data-cat="acoes" onclick="definirFiltroBuscaGlobal('acoes', this)">Ações Rápidas</button>
       <button type="button" class="cmdk-chip" data-cat="equipamentos" onclick="definirFiltroBuscaGlobal('equipamentos', this)">Equipamentos</button>
       <button type="button" class="cmdk-chip" data-cat="ocorrencias" onclick="definirFiltroBuscaGlobal('ocorrencias', this)">Ocorrências</button>
+      <button type="button" class="cmdk-chip" data-cat="rotinas" onclick="definirFiltroBuscaGlobal('rotinas', this)">Rotinas</button>
       <button type="button" class="cmdk-chip" data-cat="historico" onclick="definirFiltroBuscaGlobal('historico', this)">Histórico</button>
       <button type="button" class="cmdk-chip" data-cat="orcamento" onclick="definirFiltroBuscaGlobal('orcamento', this)">Orçamento</button>
     </div>
@@ -1725,6 +1730,90 @@
     <div class="cmdk-foot">
       <span><kbd>↑</kbd> <kbd>↓</kbd> navegar · <kbd>Enter</kbd> abrir · <kbd>Esc</kbd> fechar</span>
       <span id="busca-global-contador">Digite para pesquisar</span>
+    </div>
+  </div>
+</div>
+<!-- Modal: Guia Rápido do Sistema -->
+<div class="overlay" id="popup-guia-rapido" hidden role="dialog" aria-modal="true" aria-labelledby="guia-rapido-title">
+  <div class="modal" style="max-width:720px;width:95vw;">
+    <div class="modal-header">
+      <div class="modal-icon icon-blue">
+        <i data-lucide="book-open" style="width:18px;height:18px;color:#fff;stroke-width:2.2;"></i>
+      </div>
+      <div style="flex:1;min-width:0;">
+        <h2 id="guia-rapido-title">Guia Rápido do Sistema</h2>
+        <p>Como usar os principais recursos no plantão · clique em qualquer print para ampliar</p>
+      </div>
+      <button type="button" class="modal-close-btn" onclick="fecharPopup('popup-guia-rapido')" title="Fechar"><i data-lucide="x" style="width:16px;height:16px;"></i></button>
+    </div>
+    <div class="modal-body" style="max-height:72vh;overflow-y:auto;padding:20px 24px;display:flex;flex-direction:column;gap:14px;background:#FBFBFD;">
+      <div class="pp-sec-box" style="padding:14px 16px;">
+        <div class="pp-sec-title" style="margin-bottom:6px;">
+          <span class="pp-sec-title-left"><span class="pp-sec-ico" style="background:#EFF6FF;color:#1D4ED8;"><i data-lucide="key-round" style="width:13px;height:13px;"></i></span><span>1. Primeiro Acesso, Senha e Recuperação</span></span>
+        </div>
+        <div style="font-size:12px;color:var(--txt2);line-height:1.5;">
+          No <strong>1º acesso em um computador novo</strong>, digite a <strong>Chave de Acesso da Estação</strong>, informe seu <strong>e-mail corporativo</strong> e crie sua senha pessoal. Caso esqueça a senha, clique em <em>Esqueci minha senha</em> para receber um código de 6 dígitos por e-mail — ou troque sua senha quando quiser em <strong>Configurações → Segurança &amp; Senha</strong>.
+        </div>
+        <div class="guia-shot-wrap" role="button" tabindex="0" onclick="abrirQuickLook('assets/images/guia/guia-1-login.png', '1. Primeiro Acesso do Operador')" onkeydown="if(event.key==='Enter') abrirQuickLook('assets/images/guia/guia-1-login.png', '1. Primeiro Acesso do Operador')">
+          <img class="guia-shot-img contain-shot" src="assets/images/guia/guia-1-login.png" alt="Tela de primeiro acesso do operador com chave da estação e e-mail corporativo" loading="lazy" />
+          <span class="guia-shot-zoom"><i data-lucide="maximize-2" style="width:11px;height:11px;"></i> Clique para ampliar</span>
+        </div>
+      </div>
+      <div class="pp-sec-box" style="padding:14px 16px;">
+        <div class="pp-sec-title" style="margin-bottom:6px;">
+          <span class="pp-sec-title-left"><span class="pp-sec-ico" style="background:#EEF2FF;color:#4F46E5;"><i data-lucide="clipboard-check" style="width:13px;height:13px;"></i></span><span>2. Orientações de Entrada &amp; Passagem de Plantão</span></span>
+        </div>
+        <div style="font-size:12px;color:var(--txt2);line-height:1.5;">
+          Ao iniciar seu turno, escolha seu horário e confira o painel automático da sua praça: <strong>ocorrências em aberto</strong>, itens <strong>em observação</strong>, <strong>equipamentos em atenção</strong>, rotinas pendentes do checklist e o que foi resolvido nas últimas 12h ou 24h.
+        </div>
+        <div class="guia-shot-wrap" role="button" tabindex="0" onclick="abrirQuickLook('assets/images/guia/guia-2-plantao.png', '2. Orientações de Entrada & Passagem de Plantão')" onkeydown="if(event.key==='Enter') abrirQuickLook('assets/images/guia/guia-2-plantao.png', '2. Orientações de Entrada & Passagem de Plantão')">
+          <img class="guia-shot-img contain-shot" src="assets/images/guia/guia-2-plantao.png" alt="Modal de Orientações de Entrada e Passagem de Plantão com KPIs e ocorrências" loading="lazy" />
+          <span class="guia-shot-zoom"><i data-lucide="maximize-2" style="width:11px;height:11px;"></i> Clique para ampliar</span>
+        </div>
+      </div>
+      <div class="pp-sec-box" style="padding:14px 16px;">
+        <div class="pp-sec-title" style="margin-bottom:6px;">
+          <span class="pp-sec-title-left"><span class="pp-sec-ico" style="background:#FEF2F2;color:#DC2626;"><i data-lucide="alert-circle" style="width:13px;height:13px;"></i></span><span>3. Ocorrências, Observações e Resolução</span></span>
+        </div>
+        <div style="font-size:12px;color:var(--txt2);line-height:1.5;">
+          Clique em <strong>+ Nova Ocorrência</strong> no topo para registrar falhas com prioridade, prazo, equipamento e fotos/anexos. Ao concluir, clique em <strong>Resolver</strong> no card para registrar a solução — ou envie para <strong>Observações</strong> quando o sistema precisar continuar sendo acompanhado no próximo turno.
+        </div>
+        <div class="guia-shot-wrap" role="button" tabindex="0" onclick="abrirQuickLook('assets/images/guia/guia-3-ocorrencias.png', '3. Painel de Ocorrências')" onkeydown="if(event.key==='Enter') abrirQuickLook('assets/images/guia/guia-3-ocorrencias.png', '3. Painel de Ocorrências')">
+          <img class="guia-shot-img" src="assets/images/guia/guia-3-ocorrencias.png" alt="Tela principal de Ocorrências com indicadores, filtros e cards" loading="lazy" />
+          <span class="guia-shot-zoom"><i data-lucide="maximize-2" style="width:11px;height:11px;"></i> Clique para ampliar</span>
+        </div>
+      </div>
+      <div class="pp-sec-box" style="padding:14px 16px;">
+        <div class="pp-sec-title" style="margin-bottom:6px;">
+          <span class="pp-sec-title-left"><span class="pp-sec-ico" style="background:#F0FDF4;color:#15803D;"><i data-lucide="radio" style="width:13px;height:13px;"></i></span><span>4. Relatórios Diários, Histórico e Dashboards</span></span>
+        </div>
+        <div style="font-size:12px;color:var(--txt2);line-height:1.5;">
+          Use <strong>Relatório Transmissões (CTRS)</strong> para registrar e disparar os relatórios ao vivo (e <strong>Relatório de Tecnologia</strong> na praça de Uberlândia). Todos os envios ficam salvos no <strong>Histórico</strong> com visualização e exportação em PDF, alimentando automaticamente os <strong>Dashboards</strong>.
+        </div>
+        <div class="guia-shot-wrap" role="button" tabindex="0" onclick="abrirQuickLook('assets/images/guia/guia-4-relatorios.png', '4. Relatório de Transmissões (CTRS)')" onkeydown="if(event.key==='Enter') abrirQuickLook('assets/images/guia/guia-4-relatorios.png', '4. Relatório de Transmissões (CTRS)')">
+          <img class="guia-shot-img" src="assets/images/guia/guia-4-relatorios.png" alt="Tela de Relatório de Transmissões CTRS" loading="lazy" />
+          <span class="guia-shot-zoom"><i data-lucide="maximize-2" style="width:11px;height:11px;"></i> Clique para ampliar</span>
+        </div>
+      </div>
+      <div class="pp-sec-box" style="padding:14px 16px;">
+        <div class="pp-sec-title" style="margin-bottom:6px;">
+          <span class="pp-sec-title-left"><span class="pp-sec-ico" style="background:#FFFBEB;color:#B45309;"><i data-lucide="search" style="width:13px;height:13px;"></i></span><span>5. Equipamentos, Rotinas e Busca Rápida (Ctrl + K)</span></span>
+        </div>
+        <div style="font-size:12px;color:var(--txt2);line-height:1.5;">
+          Em <strong>Equipamentos</strong> você consulta ficha de vida, status, RMA e check-out; em <strong>Rotinas &amp; Lembretes</strong> marca as checagens preventivas. A qualquer momento, pressione <strong>Ctrl + K</strong> (ou clique em <em>Buscar</em> no topo) para localizar qualquer item da sua praça ou abrir ações rápidas em segundos.
+        </div>
+        <div class="guia-shot-wrap" role="button" tabindex="0" onclick="abrirQuickLook('assets/images/guia/guia-5-busca-ctrlk.png', '5. Busca Global Rápida (Ctrl + K)')" onkeydown="if(event.key==='Enter') abrirQuickLook('assets/images/guia/guia-5-busca-ctrlk.png', '5. Busca Global Rápida (Ctrl + K)')">
+          <img class="guia-shot-img" src="assets/images/guia/guia-5-busca-ctrlk.png" alt="Modal de Busca Global Rápida Ctrl+K sobre a tela de Equipamentos" loading="lazy" />
+          <span class="guia-shot-zoom"><i data-lucide="maximize-2" style="width:11px;height:11px;"></i> Clique para ampliar</span>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn btn-ghost btn-sm" onclick="fecharPopup('popup-guia-rapido'); setTimeout(function(){ abrirBuscaGlobal('guia'); }, 180);" style="display:inline-flex;align-items:center;gap:6px;">
+        <i data-lucide="search" style="width:13px;height:13px;"></i>
+        <span>Testar Busca Rápida (Ctrl + K)</span>
+      </button>
+      <button type="button" class="btn btn-primary btn-sm" onclick="fecharPopup('popup-guia-rapido')">Entendi, fechar</button>
     </div>
   </div>
 </div>
@@ -1825,7 +1914,11 @@
       </div>
       <div class="up-info-row" style="align-items:center;gap:6px;">
         <span class="up-label" style="white-space:nowrap;">Turno atual:</span>
-        <span class="up-val" id="up-turno" style="text-align:right;font-size:10.5px;font-weight:700;color:var(--blue);white-space:nowrap;">Não selecionado</span>
+        <span class="up-val" id="up-turno" style="text-align:right;font-size:10.5px;font-weight:700;color:var(--blue);white-space:nowrap;">Não iniciado</span>
+      </div>
+      <div class="up-info-row" style="align-items:center;gap:6px;">
+        <span class="up-label" style="white-space:nowrap;">Tempo no turno:</span>
+        <span class="up-val" id="up-tempo-turno" style="text-align:right;font-size:10.5px;font-weight:700;color:var(--muted);white-space:nowrap;">Parado</span>
       </div>
       <div style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
         <button class="btn btn-ghost btn-xs" onclick="abrirSeletorTurnoRapido()" style="width:100%;justify-content:center;color:var(--blue);gap:6px;font-size:11.5px;padding:5px 8px;margin-bottom:4px;">
@@ -1855,6 +1948,9 @@
       <i data-lucide="search" style="width:13px;height:13px;stroke-width:2.2;"></i>
       <span>Buscar...</span>
       <kbd>Ctrl K</kbd>
+    </button>
+    <button type="button" class="notif-btn" id="btn-guia-rapido-topbar" onclick="abrirGuiaRapido()" title="Guia Rápido do Sistema" aria-label="Guia Rápido do Sistema">
+      <i data-lucide="help-circle" style="width:15px;height:15px;stroke-width:2;"></i>
     </button>
     <button class="notif-btn" onclick="abrirNotificacoes()" aria-label="Notificações">
       <i data-lucide="bell" style="width:15px;height:15px;stroke-width:2;"></i>
@@ -3703,6 +3799,6 @@
   </main>
 </div>
 <script src="config.js" onerror="window.ENV_CONFIG=window.ENV_CONFIG||{};"></script>
-<script src="script.js?v=25.5"></script>
+<script src="script.js?v=25.11"></script>
 </body>
 </html>

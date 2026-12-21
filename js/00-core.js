@@ -65,6 +65,9 @@
         return u.replace(/\s+/g, '');
       }
       if (/^blob:https?:\/\//i.test(u) || /^blob:null\//i.test(u)) return Security.escapeHTML(u);
+      if (/^assets\/[a-z0-9_./-]+\.(png|jpe?g|webp|gif)(\?v=[a-z0-9._-]+)?$/i.test(u) && u.indexOf('..') === -1) {
+        return Security.escapeHTML(u);
+      }
       return '';
     },
 
@@ -357,6 +360,7 @@
       Storage.remove(KEYS.USER_TAG);
       Storage.remove(KEYS.USER_CARGO);
       Storage.remove(KEYS.TURNO_ATIVO);
+      try { sessionStorage.removeItem(KEYS.TURNO_ATIVO); } catch (e) {}
       Storage.remove(KEYS.AUTH_TOKEN);
       Storage.remove(KEYS.AUTH_EXPIRES);
       Store.operadorUuidAtual = null;

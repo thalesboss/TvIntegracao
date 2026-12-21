@@ -212,10 +212,57 @@
     }
     window.recalcularHorarioTurnoFlexivel = recalcularHorarioTurnoFlexivel;
 
+    function lerTurnoSessionStorage() {
+      try {
+        var raw = sessionStorage.getItem(KEYS.TURNO_ATIVO);
+        if (!raw) return null;
+        var parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object') ? parsed : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function gravarTurnoSessionStorage(obj) {
+      /* Remove qualquer resquício antigo do localStorage para o turno parar ao fechar o navegador */
+      Storage.remove(KEYS.TURNO_ATIVO);
+      try {
+        if (!obj) sessionStorage.removeItem(KEYS.TURNO_ATIVO);
+        else sessionStorage.setItem(KEYS.TURNO_ATIVO, JSON.stringify(obj));
+      } catch (e) {}
+    }
+
+    function calcularFimTurnoMs(tObj, entradaFlex, inicioMs) {
+      if (!tObj) return 0;
+      var ref = new Date(inicioMs || Date.now());
+      var fimMin = Number(tObj.fimMin || 0);
+      if (tObj.flexivel) {
+        var raw = String(entradaFlex || tObj.inicioPadrao || '07:30').trim();
+        var m = raw.match(/^(\d{1,2}):(\d{2})$/);
+        var hh = m ? parseInt(m[1], 10) : 7;
+        var mm = m ? parseInt(m[2], 10) : 30;
+        fimMin = (hh * 60 + mm) + (tObj.p1Min || 210) + (tObj.intMin || 15) + (tObj.p2Min || 150);
+      }
+      var fimDate = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate(), 0, 0, 0, 0);
+      fimDate.setMinutes(fimMin);
+      /* Se logou perto da meia-noite para um turno da madrugada (ex.: 23:55 para T1 00:00~06:15), joga o fim para o dia seguinte */
+      if (fimDate.getTime() <= ref.getTime() && (ref.getTime() - fimDate.getTime()) > (6 * 3600 * 1000)) {
+        fimDate.setDate(fimDate.getDate() + 1);
+      }
+      return fimDate.getTime();
+    }
+
+    function formatarHHMMDeTimestamp(ts) {
+      if (!ts) return '--:--';
+      var d = new Date(ts);
+      if (isNaN(d.getTime())) return '--:--';
+      return pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
     function inicializarSeletorTurnoEntrada() {
       var hojeKey = getDateKeyHoje();
       var restaurado = false;
-      var obj = Storage.getJSON(KEYS.TURNO_ATIVO, null);
+      var obj = turnoAtivoSessao || lerTurnoSessionStorage();
       if (obj && obj.dateKey === hojeKey && obj.id) {
         var tObj = TURNOS_OFICIAIS_TV.find(function (x) { return x.id === obj.id; });
         if (tObj) {
@@ -239,29 +286,99 @@
 
     function atualizarUITurnoAtivo() {
       var upTurno = document.getElementById('up-turno');
-      if (!upTurno) return;
+      var upTempo = document.getElementById('up-tempo-turno');
       if (!turnoAtivoSessao) {
-        upTurno.textContent = 'Não selecionado';
-        upTurno.style.color = 'var(--blue)';
-        upTurno.removeAttribute('title');
+        if (upTurno) {
+          upTurno.textContent = 'Não iniciado';
+          upTurno.style.color = 'var(--muted)';
+          upTurno.removeAttribute('title');
+        }
+        if (upTempo) {
+          upTempo.textContent = 'Parado';
+          upTempo.style.color = 'var(--muted)';
+        }
         return;
       }
       var prefixo = turnoAtivoSessao.escala === 'plantao' ? 'Plantão ' : 'Turno ';
-      upTurno.textContent = turnoAtivoSessao.horario;
-      upTurno.style.color = turnoAtivoSessao.escala === 'plantao' ? '#DC2626' : 'var(--blue)';
-      upTurno.setAttribute('title', prefixo + turnoAtivoSessao.codigo + ' (' + turnoAtivoSessao.horario + ')');
+      if (upTurno) {
+        upTurno.textContent = turnoAtivoSessao.horario;
+        upTurno.style.color = !turnoAtivoSessao.ativo
+          ? '#B45309'
+          : (turnoAtivoSessao.escala === 'plantao' ? '#DC2626' : 'var(--blue)');
+        upTurno.setAttribute('title', prefixo + turnoAtivoSessao.codigo + ' (' + turnoAtivoSessao.horario + ')');
+      }
+      if (upTempo) {
+        var duracaoStr = getTempoLogadoStr();
+        if (turnoAtivoSessao.ativo) {
+          var fimTxt = formatarHHMMDeTimestamp(turnoAtivoSessao.fimEm);
+          upTempo.textContent = '● ' + duracaoStr + ' (até ' + fimTxt + ')';
+          upTempo.style.color = '#15803D';
+        } else {
+          var encTxt = formatarHHMMDeTimestamp(turnoAtivoSessao.encerradoEm || turnoAtivoSessao.fimEm);
+          upTempo.textContent = 'Encerrado às ' + encTxt + ' (' + duracaoStr + ')';
+          upTempo.style.color = '#B45309';
+        }
+      }
     }
 
     var _sessaoIniciadaMs = Date.now();
+    var _turnoTimerIntervalId = null;
 
-    function salvarTurnoSessaoAtual() {
-      var tObj = TURNOS_OFICIAIS_TV.find(function (x) { return x.id === turnoSelecionadoEntradaId; }) || sugerirTurnoPorEscala(escalaTurnoEntradaAtiva);
+    function pararMonitorTurnoHorario() {
+      if (_turnoTimerIntervalId) {
+        clearInterval(_turnoTimerIntervalId);
+        _turnoTimerIntervalId = null;
+      }
+    }
+
+    function verificarEncerramentoPorHorarioTurno(silencioso) {
+      if (!turnoAtivoSessao || !turnoAtivoSessao.ativo) {
+        atualizarUITurnoAtivo();
+        return false;
+      }
+      var agora = Date.now();
+      var fimEm = Number(turnoAtivoSessao.fimEm || 0);
+      if (fimEm > 0 && agora >= fimEm) {
+        turnoAtivoSessao.ativo = false;
+        turnoAtivoSessao.encerradoEm = fimEm;
+        turnoAtivoSessao.motivoEncerramento = 'horario';
+        gravarTurnoSessionStorage(turnoAtivoSessao);
+        pararMonitorTurnoHorario();
+        atualizarUITurnoAtivo();
+        if (!silencioso && typeof window.mostrarToast === 'function') {
+          var prefixo = turnoAtivoSessao.escala === 'plantao' ? 'Plantão ' : 'Turno ';
+          window.mostrarToast(
+            'Horário do Turno Encerrado',
+            prefixo + turnoAtivoSessao.codigo + ' atingiu o fim (' + formatarHHMMDeTimestamp(fimEm) + ') e a contagem foi encerrada automaticamente.',
+            'info'
+          );
+        }
+        return true;
+      }
+      atualizarUITurnoAtivo();
+      return false;
+    }
+    window.verificarEncerramentoPorHorarioTurno = verificarEncerramentoPorHorarioTurno;
+
+    function iniciarMonitorTurnoHorario() {
+      pararMonitorTurnoHorario();
+      if (!turnoAtivoSessao || !turnoAtivoSessao.ativo) return;
+      _turnoTimerIntervalId = setInterval(function () {
+        verificarEncerramentoPorHorarioTurno(false);
+      }, 15000);
+    }
+
+    function iniciarOuAtualizarTurno(tObj, preservarInicioSeAtivo) {
       if (!tObj) return;
+      var agora = Date.now();
       var entradaFlex = tObj.flexivel ? (horaEntradaFlexPorTurno[tObj.id] || tObj.inicioPadrao) : '';
       var horarioFinal = tObj.flexivel ? calcularFaixaHorarioFlexivel(tObj, entradaFlex) : tObj.horario;
-      var inicioAnterior = (turnoAtivoSessao && turnoAtivoSessao.dateKey === getDateKeyHoje() && Number(turnoAtivoSessao.iniciadoEm) > 0)
+      var inicioBase = (preservarInicioSeAtivo && turnoAtivoSessao && turnoAtivoSessao.ativo && turnoAtivoSessao.dateKey === getDateKeyHoje() && Number(turnoAtivoSessao.iniciadoEm) > 0)
         ? Number(turnoAtivoSessao.iniciadoEm)
-        : Date.now();
+        : agora;
+      var fimEm = calcularFimTurnoMs(tObj, entradaFlex, inicioBase);
+      var jaPassouFim = (fimEm > 0 && agora >= fimEm);
+
       turnoAtivoSessao = {
         dateKey: getDateKeyHoje(),
         id: tObj.id,
@@ -269,26 +386,56 @@
         codigo: tObj.codigo,
         horario: horarioFinal,
         entradaFlex: entradaFlex,
-        iniciadoEm: inicioAnterior
+        iniciadoEm: inicioBase,
+        fimEm: fimEm,
+        ativo: !jaPassouFim,
+        encerradoEm: jaPassouFim ? fimEm : null,
+        motivoEncerramento: jaPassouFim ? 'horario' : ''
       };
-      _sessaoIniciadaMs = inicioAnterior;
-      Storage.setJSON(KEYS.TURNO_ATIVO, turnoAtivoSessao);
+      _sessaoIniciadaMs = inicioBase;
+      gravarTurnoSessionStorage(turnoAtivoSessao);
       atualizarUITurnoAtivo();
+      if (turnoAtivoSessao.ativo) {
+        iniciarMonitorTurnoHorario();
+      } else {
+        pararMonitorTurnoHorario();
+      }
+    }
+
+    function iniciarTurnoAutomaticoNoLogin() {
+      escalaTurnoEntradaAtiva = ehFimDeSemanaHoje() ? 'plantao' : 'semana';
+      var sug = sugerirTurnoPorEscala(escalaTurnoEntradaAtiva);
+      if (!sug) return;
+      turnoSelecionadoEntradaId = sug.id;
+      iniciarOuAtualizarTurno(sug, false);
+    }
+    window.iniciarTurnoAutomaticoNoLogin = iniciarTurnoAutomaticoNoLogin;
+
+    function salvarTurnoSessaoAtual() {
+      var tObj = TURNOS_OFICIAIS_TV.find(function (x) { return x.id === turnoSelecionadoEntradaId; }) || sugerirTurnoPorEscala(escalaTurnoEntradaAtiva);
+      if (!tObj) return;
+      iniciarOuAtualizarTurno(tObj, true);
     }
     window.salvarTurnoSessaoAtual = salvarTurnoSessaoAtual;
 
     function limparTurnoSessaoAtual() {
+      pararMonitorTurnoHorario();
       turnoAtivoSessao = null;
       _sessaoIniciadaMs = Date.now();
-      Storage.remove(KEYS.TURNO_ATIVO);
+      gravarTurnoSessionStorage(null);
       atualizarUITurnoAtivo();
     }
 
     function getTempoLogadoStr() {
-      var baseMs = (turnoAtivoSessao && Number(turnoAtivoSessao.iniciadoEm) > 0)
-        ? Number(turnoAtivoSessao.iniciadoEm)
-        : _sessaoIniciadaMs;
-      var diffMin = Math.max(1, Math.floor((Date.now() - baseMs) / 60000));
+      if (!turnoAtivoSessao || !Number(turnoAtivoSessao.iniciadoEm)) {
+        return '0 min';
+      }
+      var baseMs = Number(turnoAtivoSessao.iniciadoEm);
+      var refFimMs = (!turnoAtivoSessao.ativo && Number(turnoAtivoSessao.encerradoEm) > 0)
+        ? Number(turnoAtivoSessao.encerradoEm)
+        : Date.now();
+      var diffMin = Math.max(0, Math.floor((refFimMs - baseMs) / 60000));
+      if (diffMin < 1) return '< 1 min';
       if (diffMin < 60) return diffMin + ' min';
       var horas = Math.floor(diffMin / 60);
       var mins = diffMin % 60;
@@ -299,7 +446,8 @@
     function obterLabelTurnoAtivoCurto() {
       if (!turnoAtivoSessao) return '';
       var prefixo = turnoAtivoSessao.escala === 'plantao' ? 'Plantão ' : 'Turno ';
-      return prefixo + turnoAtivoSessao.codigo + ' (' + turnoAtivoSessao.horario + ')';
+      var sufixo = turnoAtivoSessao.ativo ? '' : ' [Encerrado]';
+      return prefixo + turnoAtivoSessao.codigo + ' (' + turnoAtivoSessao.horario + ')' + sufixo;
     }
     window.obterLabelTurnoAtivoCurto = obterLabelTurnoAtivoCurto;
 
@@ -315,13 +463,37 @@
     }
     window.abrirSeletorTurnoRapido = abrirSeletorTurnoRapido;
 
+    /* Limpa resquício antigo do localStorage e restaura SOMENTE se a aba/navegador ainda estiver na mesma sessão */
     (function restoreShiftOnBoot() {
-      var parsedTurnoBoot = Storage.getJSON(KEYS.TURNO_ATIVO, null);
+      Storage.remove(KEYS.TURNO_ATIVO);
+      var parsedTurnoBoot = lerTurnoSessionStorage();
       if (parsedTurnoBoot && parsedTurnoBoot.dateKey === getDateKeyHoje() && parsedTurnoBoot.id) {
         turnoAtivoSessao = parsedTurnoBoot;
+        if (Number(parsedTurnoBoot.iniciadoEm) > 0) _sessaoIniciadaMs = Number(parsedTurnoBoot.iniciadoEm);
+        if (!verificarEncerramentoPorHorarioTurno(true) && turnoAtivoSessao.ativo) {
+          iniciarMonitorTurnoHorario();
+        }
+      } else {
+        turnoAtivoSessao = null;
         atualizarUITurnoAtivo();
       }
     })();
+
+    if (EventBus && typeof EventBus.on === 'function') {
+      EventBus.on('auth:login-success', function () {
+        iniciarTurnoAutomaticoNoLogin();
+      });
+    }
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && turnoAtivoSessao && turnoAtivoSessao.ativo) {
+        verificarEncerramentoPorHorarioTurno(false);
+      }
+    });
+
+    window.addEventListener('pagehide', function () {
+      pararMonitorTurnoHorario();
+    });
 
     function toggleUserPopover(e) {
       if (e) e.stopPropagation();
@@ -804,6 +976,14 @@
     }
     window.fecharBuscaGlobal = fecharBuscaGlobal;
 
+    function abrirGuiaRapido() {
+      if (typeof window.abrirPopup === 'function') {
+        window.abrirPopup('popup-guia-rapido');
+      }
+      if (app.UI) app.UI.refreshIcons(document.getElementById('popup-guia-rapido'));
+    }
+    window.abrirGuiaRapido = abrirGuiaRapido;
+
     function definirFiltroBuscaGlobal(cat, btnEl) {
       _buscaGlobalCatAtiva = cat || 'todos';
       var wrap = document.getElementById('busca-global-filtros');
@@ -824,7 +1004,14 @@
       var isUdi = pracaAtiva.indexOf('Uber') !== -1;
       var daPraca = function (p) {
         var s = String(p || '').trim();
-        return isUdi ? (s.indexOf('Uber') !== -1) : (!s || s.indexOf('Juiz') !== -1);
+        return isUdi ? (s.indexOf('Uber') !== -1 || /\budi\b/i.test(s)) : (!s || s.indexOf('Juiz') !== -1 || /\bjf\b/i.test(s));
+      };
+      var pertencePracaBusca = function (item) {
+        if (!item) return false;
+        if (typeof window.pertenceAPracaAtiva === 'function') {
+          return window.pertenceAPracaAtiva(item);
+        }
+        return daPraca(item.praca || item.local || '');
       };
       var lista = [];
 
@@ -839,17 +1026,52 @@
         return 0;
       }
 
+      if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'acoes') {
+        var acoesRapidas = [
+          { id: 'acao-nova-oc', titulo: 'Nova Ocorrência', sub: 'Registrar uma nova ocorrência técnica no plantão', keywords: 'abrir criar registrar ocorrencia incidente problema', ico: 'plus-circle', icoBg: '#EFF6FF', icoColor: '#0071E3', badge: 'Ação Rápida' },
+          { id: 'acao-passagem', titulo: 'Orientações de Entrada & Passagem de Plantão', sub: 'Ver turno, KPIs, ocorrências abertas e equipamentos em atenção', keywords: 'passagem plantao turno entrada orientacoes resumo', ico: 'clipboard-check', icoBg: '#EEF2FF', icoColor: '#4F46E5', badge: 'Ação Rápida' },
+          { id: 'acao-ctrs', titulo: 'Relatório de Transmissões (CTRS)', sub: 'Preencher e enviar relatório de transmissão ao vivo', keywords: 'ctrs transmissao vivo relatorio email mg1 mg2', ico: 'radio', icoBg: '#F0FDF4', icoColor: '#15803D', badge: 'Navegar' },
+          { id: 'acao-equipamentos', titulo: 'Catálogo de Equipamentos', sub: 'Consultar LiveU, links, status e ficha de vida', keywords: 'equipamentos liveu catalogo inventario rma patrimonio', ico: 'cpu', icoBg: '#EFF6FF', icoColor: '#1D4ED8', badge: 'Navegar' },
+          { id: 'acao-checklist', titulo: 'Rotinas & Lembretes (Checklist)', sub: 'Abrir checagem preventiva e tarefas do dia', keywords: 'rotinas checklist lembretes preventiva tarefas', ico: 'check-square', icoBg: '#FFFBEB', icoColor: '#B45309', badge: 'Navegar' },
+          { id: 'acao-historico', titulo: 'Histórico de Registros', sub: 'Consultar relatórios CTRS, recebimento e ocorrências', keywords: 'historico registros anteriores pdf relatorios', ico: 'clock', icoBg: '#F1F5F9', icoColor: '#334155', badge: 'Navegar' },
+          { id: 'acao-dash-transm', titulo: 'Dashboard de Transmissões', sub: 'Acompanhar métricas, conformidade e gráficos de transmissões', keywords: 'dashboard graficos metricas indicadores conformidade', ico: 'bar-chart-3', icoBg: '#EFF6FF', icoColor: '#0284C7', badge: 'Navegar' },
+          { id: 'acao-config', titulo: 'Configurações & Segurança', sub: 'Alterar senha, gerenciar operadores e conexão do banco', keywords: 'configuracoes senha operadores seguranca perfil conta', ico: 'settings', icoBg: '#F1F5F9', icoColor: '#475569', badge: 'Navegar' },
+          { id: 'acao-guia', titulo: 'Guia Rápido do Sistema (Ajuda)', sub: 'Tutorial em 1 minuto de login, plantão, ocorrências, CTRS e atalhos', keywords: 'ajuda guia rapido tutorial como usar manual duvidas', ico: 'book-open', icoBg: '#EFF6FF', icoColor: '#1D4ED8', badge: 'Ajuda' }
+        ];
+        if (isUdi) {
+          acoesRapidas.splice(3, 0, {
+            id: 'acao-ronda', titulo: 'Relatório de Tecnologia (Ronda UDI)', sub: 'Preencher relatório diário de tecnologia de Uberlândia', keywords: 'ronda tecnologia udi uberlandia potencia satelite', ico: 'activity', icoBg: '#EEF2FF', icoColor: '#4338CA', badge: 'Navegar'
+          });
+        }
+        acoesRapidas.forEach(function (ac, idxAcao) {
+          var score = pontuar(ac.titulo, ac.sub + ' ' + ac.keywords);
+          if (score > 0) {
+            lista.push({
+              cat: 'acoes',
+              id: ac.id,
+              score: termoNorm ? (score + 12) : (26 - idxAcao),
+              ico: ac.ico,
+              icoBg: ac.icoBg,
+              icoColor: ac.icoColor,
+              badge: ac.badge,
+              titulo: ac.titulo,
+              sub: ac.sub
+            });
+          }
+        });
+      }
+
       if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'equipamentos') {
         (Array.isArray(app.Store.catalogoEquipamentos) ? app.Store.catalogoEquipamentos : []).forEach(function (eq) {
           if (!eq || !eq.id || String(eq.status_operacional || '').toLowerCase() === 'lixeira') return;
+          if (!pertencePracaBusca(eq)) return;
           var extra = [eq.codigo_patrimonio, eq.numero_serie, eq.fabricante_modelo, eq.setor_local, eq.categoria, eq.praca, (eq.tags || []).join(' '), eq.obs_tecnicas].join(' ');
           var score = pontuar(eq.nome || '', extra);
           if (score > 0) {
-            if (daPraca(eq.praca)) score += 10;
             lista.push({
               cat: 'equipamentos',
               id: String(eq.id),
-              score: score,
+              score: score + 10,
               ico: 'cpu',
               icoBg: '#EFF6FF',
               icoColor: '#1D4ED8',
@@ -864,15 +1086,15 @@
       if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'ocorrencias') {
         (Array.isArray(app.Store.ocorrencias) ? app.Store.ocorrencias : []).forEach(function (oc) {
           if (!oc || !oc.id || oc.status === 'lixeira') return;
+          if (!pertencePracaBusca(oc)) return;
           var extra = [oc.desc, oc.local, oc.resp, oc.prio, oc.status, oc.praca, oc.equipamento].join(' ');
           var score = pontuar(oc.titulo || '', extra);
           if (score > 0) {
-            if (daPraca(oc.praca)) score += 10;
             if (oc.status === 'aberta') score += 8;
             lista.push({
               cat: 'ocorrencias',
               id: String(oc.id),
-              score: score,
+              score: score + 10,
               ico: oc.status === 'aberta' ? 'alert-circle' : 'check-circle-2',
               icoBg: oc.status === 'aberta' ? '#FEF2F2' : '#F0FDF4',
               icoColor: oc.status === 'aberta' ? '#DC2626' : '#15803D',
@@ -884,9 +1106,37 @@
         });
       }
 
+      if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'rotinas') {
+        (Array.isArray(app.Store.checklistItems) ? app.Store.checklistItems : []).forEach(function (ck) {
+          if (!ck) return;
+          if (ck.praca && !daPraca(ck.praca)) return;
+          var tit = ck.texto || ck.titulo || 'Rotina';
+          var extra = [ck.categoria, ck.praca, ck.concluido ? 'concluida feita' : 'pendente aberta'].join(' ');
+          var score = pontuar(tit, extra);
+          if (score > 0) {
+            if (!ck.concluido) score += 4;
+            lista.push({
+              cat: 'rotinas',
+              id: String(ck.id || tit),
+              score: score + 8,
+              ico: ck.concluido ? 'check-square' : 'square',
+              icoBg: ck.concluido ? '#F0FDF4' : '#FFFBEB',
+              icoColor: ck.concluido ? '#15803D' : '#B45309',
+              badge: ck.concluido ? 'Rotina Concluída' : 'Rotina Pendente',
+              titulo: tit,
+              sub: [ck.categoria || 'Checklist', ck.praca || pracaAtiva].filter(Boolean).join(' · ')
+            });
+          }
+        });
+      }
+
       if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'historico') {
         (Array.isArray(app.Store.historicoSeedData) ? app.Store.historicoSeedData : []).forEach(function (h) {
           if (!h || !h.id || h.status === 'lixeira') return;
+          var catHist = String(h.categoria || h.tipo || '').toLowerCase();
+          if (!isUdi && catHist === 'ronda') return;
+          if (isUdi && catHist === 'recebimento') return;
+          if (!pertencePracaBusca(h)) return;
           var autorHist = h.criadoPor || h.resolvidoPor || h.autor || '';
           var dataRaw = h.dataCriacao || h.dataResolucao || h.data || '';
           var dataFmt = (app.Utils && typeof app.Utils.formatarDataHoraBR === 'function')
@@ -897,11 +1147,10 @@
           var extra = [autorHist, h.categoria, h.subtipo, h.equipamento, dataRaw, dataFmt, h.praca, h.local, descCriLimpa, descResLimpa, h.resumo, h.subtitulo].join(' ');
           var score = pontuar(h.titulo || '', extra);
           if (score > 0) {
-            if (daPraca(h.praca || h.local)) score += 10;
             lista.push({
               cat: 'historico',
               id: String(h.id),
-              score: score,
+              score: score + 10,
               ico: 'clock',
               icoBg: '#F1F5F9',
               icoColor: '#334155',
@@ -916,15 +1165,15 @@
       if (_buscaGlobalCatAtiva === 'todos' || _buscaGlobalCatAtiva === 'orcamento') {
         (Array.isArray(app.Store.orcamentoSeedData) ? app.Store.orcamentoSeedData : []).forEach(function (o) {
           if (!o || !o.id) return;
+          if (!daPraca(o.praca)) return;
           var tit = o.desc || o.descricao || 'Item de Orçamento';
           var extra = [o.tipo, o.status, o.praca, o.prioridade || o.prio, o.justificativa].join(' ');
           var score = pontuar(tit, extra);
           if (score > 0) {
-            if (daPraca(o.praca)) score += 10;
             lista.push({
               cat: 'orcamento',
               id: String(o.id),
-              score: score,
+              score: score + 10,
               ico: 'wallet',
               icoBg: '#FFFBEB',
               icoColor: '#B45309',
@@ -952,9 +1201,10 @@
       if (_buscaGlobalIndiceAtivo >= itens.length) _buscaGlobalIndiceAtivo = 0;
 
       if (cntEl) {
+        var pracaLbl = getPracaAtual();
         cntEl.textContent = termo
-          ? (itens.length + ' resultado' + (itens.length === 1 ? '' : 's'))
-          : ('Sugestões rápidas (' + itens.length + ')');
+          ? (itens.length + ' resultado' + (itens.length === 1 ? '' : 's') + ' · ' + pracaLbl)
+          : ('Sugestões rápidas · ' + pracaLbl);
       }
       if (itens.length === 0) {
         resEl.innerHTML =
@@ -1002,7 +1252,31 @@
       var it = _buscaGlobalResultadosAtuais[idx];
       if (!it) return;
       fecharBuscaGlobal();
-      if (it.cat === 'equipamentos') {
+      if (it.cat === 'acoes') {
+        if (it.id === 'acao-nova-oc') {
+          if (typeof window.abrirPopup === 'function') window.abrirPopup('popup-nova-oc');
+        } else if (it.id === 'acao-passagem') {
+          if (typeof window.abrirPopup === 'function') window.abrirPopup('popup-entrada');
+        } else if (it.id === 'acao-ctrs') {
+          irPara('ctrs');
+        } else if (it.id === 'acao-ronda') {
+          irPara('ronda');
+        } else if (it.id === 'acao-equipamentos') {
+          irPara('equipamentos');
+        } else if (it.id === 'acao-checklist') {
+          irPara('checklist');
+        } else if (it.id === 'acao-historico') {
+          irPara('historico');
+        } else if (it.id === 'acao-dash-transm') {
+          irPara('dashboard_transmissoes');
+        } else if (it.id === 'acao-config') {
+          irPara('config');
+        } else if (it.id === 'acao-guia') {
+          abrirGuiaRapido();
+        }
+      } else if (it.cat === 'rotinas') {
+        irPara('checklist');
+      } else if (it.cat === 'equipamentos') {
         irPara('equipamentos');
         setTimeout(function () {
           if (typeof window.abrirFichaVidaEquipamento === 'function') window.abrirFichaVidaEquipamento(it.id);

@@ -877,6 +877,9 @@
       window.DBService.setCredentials(con.url, con.key);
       if (typeof window.updateCloudStatus === 'function') window.updateCloudStatus(true);
       aplicarPerfilOperadorAutenticado(opAtivo);
+      if (app.EventBus && typeof app.EventBus.emit === 'function') {
+        app.EventBus.emit('auth:login-success', opAtivo);
+      }
       window._operadorLoginPendente = null;
       await window.DBService.syncRemote(true);
       app.requestRender(true);
